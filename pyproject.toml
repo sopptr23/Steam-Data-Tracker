@@ -1,0 +1,49 @@
+[project]
+name = "steam-data-tracker"
+version = "0.1.0"
+description = "Collects Steam game data into Supabase Postgres for a Power BI dashboard."
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import sorting
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "SIM",      # simplify
+    "N",        # naming
+    "ANN",      # type hints required
+    "D",        # docstrings
+    "T20",      # no print() - use logging
+    "LOG", "G", # logging best practice
+    "S",        # bandit security checks (hard-coded secrets, SQL string building)
+    "C90",      # complexity - keep functions small
+]
+ignore = [
+    "D100",  # module docstring
+    "D104",  # package docstring
+    "D105",  # magic method docstring
+    "D107",  # __init__ docstring
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "D", "S101"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

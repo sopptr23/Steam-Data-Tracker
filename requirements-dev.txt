@@ -1,0 +1,4 @@
+# Dev tools. Install with: pip install -r requirements-dev.txt
+# Once requirements.txt exists (collector runtime deps), add "-r requirements.txt" as the first line.
+ruff==0.17.6
+pytest==9.2.0
