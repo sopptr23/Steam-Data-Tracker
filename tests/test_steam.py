@@ -1,0 +1,181 @@
+"""Tests for SteamClient, using saved Steam responses from tests/fixtures/steam/."""
+
+import json
+from datetime import date
+
+import pytest
+
+from collector.http_client import HttpError
+from collector.steam import Price, SteamClient, parse_release_date
+
+SLAY_THE_SPIRE = 646570
+BALATRO = 2379780
+ROGUELIKE_DECKBUILDER = 1091588
+
+
+def test_search_games_parses_hits(fake_http, fixture_json):
+    http = fake_http(fixture_json("storesearch_slay_the_spire.json"))
+    hits = SteamClient(http).search_games("slay the spire")
+
+    assert [h.app_id for h in hits][:2] == [2868840, SLAY_THE_SPIRE]
+    original = hits[1]
+    assert original.name == "Slay the Spire"
+    assert original.price == Price(2499, 2499, 0, "USD")
+    assert original.image_url.startswith("https://")
+    assert http.calls[0][1]["term"] == "slay the spire"
+
+
+def test_search_games_handles_missing_price_and_limit(fake_http, fixture_json):
+    hits = SteamClient(fake_http(fixture_json("storesearch_slay_the_spire.json"))).search_games(
+        "slay", limit=10
+    )
+    assert hits[-1].price is None  # A free fan expansion.
+    limited = SteamClient(fake_http(fixture_json("storesearch_slay_the_spire.json"))).search_games(
+        "slay", limit=1
+    )
+    assert len(limited) == 1
+
+
+def test_search_games_computes_discount(fake_http):
+    response = {
+        "items": [
+            {
+                "type": "app",
+                "id": 1,
+                "name": "Sale",
+                "price": {"currency": "USD", "initial": 2000, "final": 500},
+            }
+        ]
+    }
+    assert SteamClient(fake_http(response)).search_games("x")[0].price.discount_pct == 75
+
+
+def test_get_app_details_paid_game(fake_http, fixture_json):
+    details = SteamClient(fake_http(fixture_json("appdetails_646570.json"))).get_app_details(
+        SLAY_THE_SPIRE
+    )
+    assert details.name == "Slay the Spire"
+    assert details.app_type == "game"
+    assert details.is_free is False
+    assert details.release_date == date(2019, 1, 23)
+    assert details.coming_soon is False
+    assert details.genres == ("Indie", "Strategy")
+    assert details.developers == ("Mega Crit",)
+    assert details.price == Price(2499, 2499, 0, "USD")
+
+
+def test_get_app_details_free_game_has_no_price(fake_http, fixture_json):
+    details = SteamClient(fake_http(fixture_json("appdetails_570_free.json"))).get_app_details(570)
+    assert details.is_free is True
+    assert details.price is None
+    assert details.release_date == date(2013, 7, 9)
+
+
+def test_get_app_details_unknown_app_returns_none(fake_http, fixture_json):
+    client = SteamClient(fake_http(fixture_json("appdetails_missing.json")))
+    assert client.get_app_details(999999999) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Jan 23, 2019", date(2019, 1, 23)),
+        ("23 Jan, 2019", date(2019, 1, 23)),
+        ("January 23, 2019", date(2019, 1, 23)),
+        ("Coming soon", None),
+        ("Q1 2027", None),
+        ("", None),
+    ],
+)
+def test_parse_release_date(text, expected):
+    assert parse_release_date(text) == expected
+
+
+def test_get_store_items_tags_reviews_and_release(fake_http, fixture_json):
+    http = fake_http(fixture_json("getitems_646570_2379780.json"))
+    items = SteamClient(http).get_store_items([SLAY_THE_SPIRE, BALATRO])
+
+    assert set(items) == {SLAY_THE_SPIRE, BALATRO}
+    spire = items[SLAY_THE_SPIRE]
+    assert next(iter(spire.tag_weights)) == ROGUELIKE_DECKBUILDER  # Strongest tag first.
+    assert spire.tag_weights[ROGUELIKE_DECKBUILDER] == 1259
+    assert len(spire.tag_weights) == 20
+    assert spire.reviews.pct_positive == 97
+    assert spire.reviews.review_count == 193720
+    assert spire.reviews.score_label == "Overwhelmingly Positive"
+    assert spire.release_date == date(2019, 1, 23)
+
+    request = json.loads(http.calls[0][1]["input_json"])
+    assert request["ids"] == [{"appid": SLAY_THE_SPIRE}, {"appid": BALATRO}]
+    assert request["data_request"]["include_tag_count"] == 20
+
+
+def test_get_store_items_knows_games_from_soundtracks(fake_http, fixture_json):
+    items = SteamClient(fake_http(fixture_json("getitems_646570_2379780.json"))).get_store_items(
+        [SLAY_THE_SPIRE]
+    )
+    assert items[SLAY_THE_SPIRE].item_type == 0
+    assert items[SLAY_THE_SPIRE].is_game is True
+    soundtrack = {"response": {"store_items": [{"appid": 1, "success": 1, "type": 11}]}}
+    assert SteamClient(fake_http(soundtrack)).get_store_items([1])[1].is_game is False
+
+
+def test_get_store_items_batches_and_dedupes(fake_http):
+    empty = {"response": {"store_items": []}}
+    http = fake_http(empty, empty, empty)
+    SteamClient(http).get_store_items([*range(1, 121), 1, 2])
+    batch_sizes = [len(json.loads(params["input_json"])["ids"]) for _, params in http.calls]
+    assert batch_sizes == [50, 50, 20]
+
+
+def test_get_store_items_skips_failed_entries(fake_http):
+    response = {"response": {"store_items": [{"id": 5, "success": 2}]}}
+    assert SteamClient(fake_http(response)).get_store_items([5]) == {}
+
+
+def test_get_current_players(fake_http, fixture_json):
+    client = SteamClient(fake_http(fixture_json("players_646570.json")))
+    assert client.get_current_players(SLAY_THE_SPIRE) == 6757
+
+
+def test_get_current_players_404_means_no_data(fake_http):
+    client = SteamClient(fake_http(HttpError("not found", status=404)))
+    assert client.get_current_players(999999999) is None
+
+
+def test_get_current_players_result_not_ok(fake_http, fixture_json):
+    client = SteamClient(fake_http(fixture_json("players_missing.json")))
+    assert client.get_current_players(999999999) is None
+
+
+def test_get_current_players_other_errors_propagate(fake_http):
+    client = SteamClient(fake_http(HttpError("down", status=503)))
+    with pytest.raises(HttpError):
+        client.get_current_players(SLAY_THE_SPIRE)
+
+
+def test_get_tag_names(fake_http, fixture_json):
+    names = SteamClient(fake_http(fixture_json("taglist.json"))).get_tag_names()
+    assert names[ROGUELIKE_DECKBUILDER] == "Roguelike Deckbuilder"
+    assert names[9] == "Strategy"
+    assert len(names) > 400
+
+
+def test_search_by_tags(fake_http, fixture_json):
+    http = fake_http(fixture_json("tagsearch_1091588.json"))
+    page = SteamClient(http).search_by_tags([ROGUELIKE_DECKBUILDER, 1666], start=25)
+
+    assert page.total_count == 2399
+    assert len(page.app_ids) == 25
+    assert page.app_ids[0] == 2868840
+    assert SLAY_THE_SPIRE in page.app_ids
+    params = http.calls[0][1]
+    assert params["tags"] == "1091588,1666"
+    assert params["start"] == 25
+    assert params["category1"] == "998"
+
+
+def test_search_by_tags_ignores_bundles(fake_http):
+    html = '<a data-ds-appid="1,2,3"></a><a data-ds-appid="7"></a><a data-ds-appid="7"></a>'
+    page = SteamClient(fake_http({"results_html": html, "total_count": 2})).search_by_tags([1])
+    assert page.app_ids == [7]

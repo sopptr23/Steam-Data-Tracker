@@ -1,0 +1,337 @@
+{
+ "response": {
+  "store_items": [
+   {
+    "item_type": 0,
+    "id": 646570,
+    "success": 1,
+    "visible": true,
+    "name": "Slay the Spire",
+    "store_url_path": "app/646570/Slay_the_Spire",
+    "store_url_slug": "Slay_the_Spire",
+    "appid": 646570,
+    "type": 0,
+    "tagids": [
+     1091588,
+     1666,
+     791774,
+     1716,
+     32322,
+     1677,
+     9,
+     4182,
+     3959,
+     4711,
+     492,
+     4026,
+     1720,
+     11123,
+     122,
+     3871,
+     1684,
+     5125,
+     1756,
+     597
+    ],
+    "reviews": {
+     "summary_filtered": {
+      "review_count": 193720,
+      "percent_positive": 97,
+      "review_score": 9,
+      "review_score_label": "Overwhelmingly Positive"
+     },
+     "summary_unfiltered": {
+      "review_count": 195322,
+      "percent_positive": 97,
+      "review_score": 9,
+      "review_score_label": "Overwhelmingly Positive"
+     },
+     "summary_language_specific": {
+      "review_count": 77625,
+      "percent_positive": 97,
+      "review_score": 9,
+      "review_score_label": "Overwhelmingly Positive"
+     }
+    },
+    "basic_info": {
+     "short_description": "We fused card games and roguelikes together to make the best single player deckbuilder we could. Craft a unique deck, encounter bizarre creatures, discover relics of immense power, and Slay the Spire!",
+     "publishers": [
+      {
+       "name": "Mega Crit",
+       "creator_clan_account_id": 33974508
+      }
+     ],
+     "developers": [
+      {
+       "name": "Mega Crit",
+       "creator_clan_account_id": 33974508
+      }
+     ],
+     "featured_creator_home_clan_account_ids": [
+      33974508
+     ]
+    },
+    "tags": [
+     {
+      "tagid": 1091588,
+      "weight": 1259
+     },
+     {
+      "tagid": 1666,
+      "weight": 1147
+     },
+     {
+      "tagid": 791774,
+      "weight": 1104
+     },
+     {
+      "tagid": 1716,
+      "weight": 1051
+     },
+     {
+      "tagid": 32322,
+      "weight": 827
+     },
+     {
+      "tagid": 1677,
+      "weight": 755
+     },
+     {
+      "tagid": 9,
+      "weight": 597
+     },
+     {
+      "tagid": 4182,
+      "weight": 519
+     },
+     {
+      "tagid": 3959,
+      "weight": 485
+     },
+     {
+      "tagid": 4711,
+      "weight": 412
+     },
+     {
+      "tagid": 492,
+      "weight": 392
+     },
+     {
+      "tagid": 4026,
+      "weight": 274
+     },
+     {
+      "tagid": 1720,
+      "weight": 249
+     },
+     {
+      "tagid": 11123,
+      "weight": 206
+     },
+     {
+      "tagid": 122,
+      "weight": 188
+     },
+     {
+      "tagid": 3871,
+      "weight": 125
+     },
+     {
+      "tagid": 1684,
+      "weight": 112
+     },
+     {
+      "tagid": 5125,
+      "weight": 110
+     },
+     {
+      "tagid": 1756,
+      "weight": 104
+     },
+     {
+      "tagid": 597,
+      "weight": 73
+     }
+    ],
+    "release": {
+     "steam_release_date": 1548258674,
+     "original_steam_release_date": 1510732543
+    },
+    "best_purchase_option": {
+     "packageid": 181611,
+     "purchase_option_name": "Slay the Spire",
+     "final_price_in_cents": "2499",
+     "formatted_final_price": "$24.99",
+     "user_can_purchase_as_gift": true,
+     "hide_discount_pct_for_compliance": false,
+     "included_game_count": 1,
+     "must_purchase_as_set": false,
+     "package_group": "default",
+     "price_cannot_be_displayed_as_discount": false
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 2379780,
+    "success": 1,
+    "visible": true,
+    "name": "Balatro",
+    "store_url_path": "app/2379780/Balatro",
+    "store_url_slug": "Balatro",
+    "appid": 2379780,
+    "type": 0,
+    "tagids": [
+     1666,
+     1716,
+     1091588,
+     32322,
+     4182,
+     3964,
+     9,
+     4711,
+     3959,
+     492,
+     1677,
+     597,
+     791774,
+     4026,
+     3871,
+     6426,
+     1654,
+     1741,
+     1773,
+     16250
+    ],
+    "reviews": {
+     "summary_filtered": {
+      "review_count": 163516,
+      "percent_positive": 97,
+      "review_score": 9,
+      "review_score_label": "Overwhelmingly Positive"
+     },
+     "summary_language_specific": {
+      "review_count": 106044,
+      "percent_positive": 98,
+      "review_score": 9,
+      "review_score_label": "Overwhelmingly Positive"
+     }
+    },
+    "basic_info": {
+     "short_description": "The poker roguelike. Balatro is a hypnotically satisfying deckbuilder where you play illegal poker hands, discover game-changing jokers, and trigger adrenaline-pumping, outrageous combos.",
+     "publishers": [
+      {
+       "name": "Playstack",
+       "creator_clan_account_id": 39826181
+      }
+     ],
+     "developers": [
+      {
+       "name": "LocalThunk"
+      }
+     ],
+     "featured_creator_home_clan_account_ids": [
+      39826181
+     ],
+     "first_franchise_clan_account_id": 39826181
+    },
+    "tags": [
+     {
+      "tagid": 1666,
+      "weight": 829
+     },
+     {
+      "tagid": 1716,
+      "weight": 771
+     },
+     {
+      "tagid": 1091588,
+      "weight": 730
+     },
+     {
+      "tagid": 32322,
+      "weight": 654
+     },
+     {
+      "tagid": 4182,
+      "weight": 640
+     },
+     {
+      "tagid": 3964,
+      "weight": 585
+     },
+     {
+      "tagid": 9,
+      "weight": 580
+     },
+     {
+      "tagid": 4711,
+      "weight": 567
+     },
+     {
+      "tagid": 3959,
+      "weight": 519
+     },
+     {
+      "tagid": 492,
+      "weight": 463
+     },
+     {
+      "tagid": 1677,
+      "weight": 430
+     },
+     {
+      "tagid": 597,
+      "weight": 421
+     },
+     {
+      "tagid": 791774,
+      "weight": 387
+     },
+     {
+      "tagid": 4026,
+      "weight": 382
+     },
+     {
+      "tagid": 3871,
+      "weight": 376
+     },
+     {
+      "tagid": 6426,
+      "weight": 364
+     },
+     {
+      "tagid": 1654,
+      "weight": 352
+     },
+     {
+      "tagid": 1741,
+      "weight": 328
+     },
+     {
+      "tagid": 1773,
+      "weight": 319
+     },
+     {
+      "tagid": 16250,
+      "weight": 293
+     }
+    ],
+    "release": {
+     "steam_release_date": 1708440403
+    },
+    "best_purchase_option": {
+     "packageid": 856021,
+     "purchase_option_name": "Balatro",
+     "final_price_in_cents": "1499",
+     "formatted_final_price": "$14.99",
+     "user_can_purchase_as_gift": true,
+     "hide_discount_pct_for_compliance": false,
+     "included_game_count": 1,
+     "must_purchase_as_set": false,
+     "package_group": "default",
+     "price_cannot_be_displayed_as_discount": false
+    }
+   }
+  ]
+ }
+}

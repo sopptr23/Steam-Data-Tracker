@@ -1,0 +1,75 @@
+{
+ "total": 4,
+ "items": [
+  {
+   "type": "app",
+   "name": "Slay the Spire 2",
+   "id": 2868840,
+   "price": {
+    "currency": "USD",
+    "initial": 2499,
+    "final": 2499
+   },
+   "tiny_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2868840/fb0ad136e9eaa4297a1ab3440d88ecb7209f44a2/capsule_231x87.jpg?t=1787169309",
+   "metascore": "",
+   "platforms": {
+    "windows": true,
+    "mac": true,
+    "linux": true
+   },
+   "streamingvideo": false,
+   "controller_support": "full"
+  },
+  {
+   "type": "app",
+   "name": "Slay the Spire",
+   "id": 646570,
+   "price": {
+    "currency": "USD",
+    "initial": 2499,
+    "final": 2499
+   },
+   "tiny_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/646570/capsule_231x87.jpg?t=1774015376",
+   "metascore": "89",
+   "platforms": {
+    "windows": true,
+    "mac": true,
+    "linux": true
+   },
+   "streamingvideo": false,
+   "controller_support": "full"
+  },
+  {
+   "type": "app",
+   "name": "Slay the Spire - Soundtrack",
+   "id": 877620,
+   "price": {
+    "currency": "USD",
+    "initial": 599,
+    "final": 599
+   },
+   "tiny_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/877620/capsule_231x87.jpg?t=1644572018",
+   "metascore": "",
+   "platforms": {
+    "windows": true,
+    "mac": true,
+    "linux": true
+   },
+   "streamingvideo": false
+  },
+  {
+   "type": "app",
+   "name": "Downfall - A Slay the Spire Fan Expansion",
+   "id": 1865780,
+   "tiny_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1865780/dc91492a33a3309e4ea6284b5cf22ef409d9a12d/capsule_231x87.jpg?t=1766287735",
+   "metascore": "",
+   "platforms": {
+    "windows": true,
+    "mac": false,
+    "linux": true
+   },
+   "streamingvideo": false,
+   "controller_support": "full"
+  }
+ ]
+}

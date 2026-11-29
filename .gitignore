@@ -14,3 +14,7 @@ __pycache__/
 CLAUDE.md
 CLAUDE.local.md
 .mcp.json
+
+# Web app (web/)
+web/node_modules/
+web/dist/
