@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  changeTone,
   describeRating,
   describeUpdated,
   formatChange,
@@ -48,5 +49,14 @@ describe("format", () => {
     expect(joinNames(["A"])).toBe("A");
     expect(joinNames(["A", "B", "C"])).toBe("A, B and C");
     expect(joinNames([])).toBe("");
+  });
+});
+
+describe("changeTone", () => {
+  it("is up, down, or empty for flat and missing changes", () => {
+    expect(changeTone(12)).toBe("up");
+    expect(changeTone(-3.6)).toBe("down");
+    expect(changeTone(0.2)).toBe("");
+    expect(changeTone(null)).toBe("");
   });
 });

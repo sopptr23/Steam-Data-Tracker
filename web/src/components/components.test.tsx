@@ -58,6 +58,21 @@ describe("LineChart", () => {
     expect(screen.getByText("Nov 28")).toBeTruthy();
     expect(screen.getByRole("img").getAttribute("aria-label")).toContain("ending at 9");
   });
+
+  it("shows the highest and lowest values as a scale", () => {
+    render(
+      <LineChart
+        points={[
+          { date: "2026-10-30", players: 1200 },
+          { date: "2026-11-15", players: 45000 },
+          { date: "2026-11-28", players: 9000 },
+        ]}
+        emptyMessage=""
+      />,
+    );
+    expect(screen.getByText("45,000")).toBeTruthy();
+    expect(screen.getByText("1,200")).toBeTruthy();
+  });
 });
 
 describe("sortGames", () => {

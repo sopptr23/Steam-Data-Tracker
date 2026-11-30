@@ -83,7 +83,7 @@ export function GamesTable({ games }: { games: GameRow[] }) {
   const sortLabel = sortKey === "name" ? "name" : COLUMNS.find((c) => c.key === sortKey)?.label.toLowerCase();
 
   return (
-    <section className="card card-gap-100" aria-label="Games">
+    <section className="card card-gap-100 table-card" aria-label="Games">
       <div className="label-row">
         <h2 className="body-strong">Games</h2>
         <p className="small muted">Sorted by {sortLabel} · click a column to sort</p>

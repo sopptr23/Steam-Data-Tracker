@@ -1,6 +1,6 @@
 // Small building blocks that match the Simple Design System pieces in the Figma file:
-// Button, Tag, InputField, SearchBox, Card, and the "‹  Groups" back link.
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from "react";
+// Button, Tag, Tabs, InputField, SearchBox, Card, and the "‹  Groups" back link.
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, KeyboardEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 type Variant = "primary" | "neutral" | "subtle";
@@ -136,5 +136,65 @@ export function ErrorBox({ message }: { message: string }) {
     <p className="error" role="alert">
       {message}
     </p>
+  );
+}
+
+export interface TabItem {
+  id: string;
+  label: string;
+  content: ReactNode;
+}
+
+interface TabsProps {
+  tabs: TabItem[];
+  active: string;
+  onChange: (id: string) => void;
+  label: string;
+}
+
+// Tabs that keep every panel on the page (just hidden), so a sorted table stays sorted when you
+// switch away and back. Left and right arrow keys move between tabs.
+export function Tabs({ tabs, active, onChange, label }: TabsProps) {
+  const current = tabs.some((t) => t.id === active) ? active : tabs[0].id;
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    const index = tabs.findIndex((t) => t.id === current);
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    onChange(next.id);
+    document.getElementById(`tab-${next.id}`)?.focus();
+  };
+  return (
+    <div className="tabs-wrap">
+      <div className="tabs" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={t.id === current}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={t.id === current ? 0 : -1}
+            className="tab"
+            onClick={() => onChange(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tabs.map((t) => (
+        <div
+          key={t.id}
+          role="tabpanel"
+          id={`panel-${t.id}`}
+          aria-labelledby={`tab-${t.id}`}
+          hidden={t.id !== current}
+          className="tab-panel"
+        >
+          {t.content}
+        </div>
+      ))}
+    </div>
   );
 }

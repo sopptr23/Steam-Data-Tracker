@@ -15,6 +15,9 @@
   --border-strong: #757575;
   --border-neutral: #767676;
   --danger: #c00f0c;
+  /* Only used for numbers going up or down, so color always means something. */
+  --up: #1d7a3e;
+  --down: #c00f0c;
 
   --space-100: 4px;
   --space-200: 8px;
@@ -23,10 +26,11 @@
   --space-600: 24px;
   --space-800: 32px;
   --space-1600: 64px;
-  --radius-200: 8px;
-  --radius-400: 16px;
+  /* Corners are tighter than the Figma file (8px and 16px), which looked too rounded. */
+  --radius-small: 4px;
+  --radius-large: 8px;
 
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   font-family: var(--font);
   color: var(--text);
   background: var(--bg-2);
@@ -151,7 +155,7 @@ p {
   gap: var(--space-200);
   padding: var(--space-300);
   border: 1px solid transparent;
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   font: inherit;
   font-size: 16px;
   line-height: 1;
@@ -189,6 +193,20 @@ p {
   background: #cdcdcd;
 }
 
+/* Pressed state, so a click visibly lands. */
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button-primary:active:not(:disabled) {
+  background: #000000;
+}
+
+.button-neutral:active:not(:disabled),
+.button-subtle:active:not(:disabled) {
+  background: #bdbdbd;
+}
+
 .button:disabled {
   background: var(--bg-disabled);
   border-color: var(--text-3);
@@ -208,8 +226,11 @@ p {
 .button:focus-visible,
 .input:focus-visible,
 .search input:focus-visible,
-.tile:focus-visible,
-.group-card:focus-visible {
+.group-row:focus-visible,
+.tab:focus-visible,
+.table-head button:focus-visible,
+.icon-button:focus-visible,
+.back-link:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -229,7 +250,7 @@ p {
   width: 100%;
   padding: var(--space-300) var(--space-400);
   border: 1px solid var(--border);
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   background: var(--bg);
   font: inherit;
   font-size: 16px;
@@ -243,7 +264,7 @@ p {
   gap: var(--space-200);
   padding: var(--space-300) var(--space-400);
   border: 1px solid var(--border);
-  border-radius: 9999px;
+  border-radius: var(--radius-small);
   background: var(--bg);
 }
 
@@ -272,9 +293,14 @@ p {
   display: inline-flex;
   padding: 0;
   border: 0;
+  border-radius: var(--radius-small);
   background: none;
-  color: var(--text);
+  color: var(--text-2);
   cursor: pointer;
+}
+
+.icon-button:hover {
+  color: var(--text);
 }
 
 /* Cards */
@@ -283,7 +309,7 @@ p {
   flex-direction: column;
   padding: var(--space-600);
   border: 1px solid var(--border);
-  border-radius: var(--radius-400);
+  border-radius: var(--radius-large);
   background: var(--bg);
 }
 
@@ -333,7 +359,7 @@ p {
 .error {
   padding: var(--space-300) var(--space-400);
   border: 1px solid #f4c7c7;
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   background: #fdf2f2;
   color: var(--danger);
   font-size: 14px;
@@ -349,43 +375,50 @@ p {
 .tag {
   display: inline-flex;
   padding: var(--space-200);
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   background: var(--bg-2);
   font-size: 16px;
   line-height: 1;
 }
 
-/* Groups page */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 320px);
-  gap: var(--space-800);
+/* Groups page (Figma: A1, one narrow column) */
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-400);
+  padding: var(--space-400) var(--space-600);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--bg);
 }
 
-.tile {
+.group-row:hover {
+  border-color: var(--border-strong);
+}
+
+.group-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-100);
+  min-width: 0;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Narrow single column (Figma: Option A), used by the groups page */
+.content-narrow {
+  max-width: 640px;
+}
+
+.section {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-200);
-  min-height: 200px;
-  padding: var(--space-600);
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-400);
-  background: var(--bg-2);
-  text-align: center;
-}
-
-.tile:hover {
-  background: #eeeeee;
-}
-
-.group-card {
   gap: var(--space-300);
-}
-
-.group-card:hover {
-  border-color: var(--border-strong);
 }
 
 /* New group page */
@@ -420,7 +453,7 @@ p {
   gap: var(--space-300);
   padding: var(--space-300) var(--space-400);
   border: 1px solid var(--border);
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   background: var(--bg);
 }
 
@@ -447,15 +480,69 @@ p {
 
 /* Group page */
 .stats {
-  display: flex;
-  gap: var(--space-400);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-large);
+  background: var(--bg);
 }
 
-.stat-card {
-  flex: 1;
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-100);
   min-width: 0;
-  gap: var(--space-200);
-  white-space: nowrap;
+  padding: var(--space-400) var(--space-600);
+}
+
+.stat + .stat {
+  border-left: 1px solid var(--border);
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+/* Fixed-width digits so numbers line up in columns and don't jump around. */
+.stat-value,
+.num,
+.table-row,
+.chart-wrap {
+  font-variant-numeric: tabular-nums;
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+/* The chart's highest and lowest values, on the right edge. */
+.chart-wrap {
+  position: relative;
+}
+
+.chart-label {
+  position: absolute;
+  right: 0;
+  padding-left: var(--space-100);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.chart-max {
+  top: 0;
+}
+
+.chart-min {
+  bottom: 0;
 }
 
 .chart {
@@ -469,7 +556,7 @@ p {
   align-items: center;
   justify-content: center;
   height: 160px;
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   background: var(--bg-2);
   color: var(--text-2);
   font-size: 14px;
@@ -537,6 +624,10 @@ p {
   font-size: 16px;
 }
 
+.table-head button:hover {
+  color: var(--text);
+}
+
 .table-head .active {
   font-weight: 600;
   color: var(--text);
@@ -545,27 +636,100 @@ p {
 @media (max-width: 900px) {
   .columns,
   .two-up,
-  .stats,
   .header-row {
     flex-direction: column;
     align-items: stretch;
   }
 
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* The games table is wider than a phone, so it scrolls inside its card, not the whole page. */
+  .table-card {
+    overflow-x: auto;
+  }
+
+  .table-card .table-row {
+    min-width: 640px;
+  }
+
+  .stat:nth-child(3) {
+    border-left: 0;
+  }
+
+  .stat:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+
   .form {
     width: 100%;
   }
+}
 
-  .grid {
-    grid-template-columns: 1fr;
-  }
+/* Tabs on the group page */
+.tabs-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-600);
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-600);
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  margin-bottom: -1px;
+  padding: var(--space-300) 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--brand);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-800);
+}
+
+.tab-panel[hidden] {
+  display: none;
 }
 
 /* Banner shown while a group's numbers are being collected in the background */
 .notice {
   padding: var(--space-300) var(--space-400);
   border: 1px solid var(--border);
-  border-radius: var(--radius-200);
+  border-radius: var(--radius-small);
   background: var(--bg);
   color: var(--text-2);
   font-size: 14px;
+}
+
+/* Phones: less padding around the page and a smaller page title so long group names fit. */
+@media (max-width: 600px) {
+  .page {
+    padding: var(--space-800) var(--space-400);
+  }
+
+  .title-page {
+    font-size: 36px;
+    letter-spacing: -0.72px;
+  }
 }

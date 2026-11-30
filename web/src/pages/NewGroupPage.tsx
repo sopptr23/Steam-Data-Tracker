@@ -1,5 +1,5 @@
 // Making a group, or editing one (Figma: B2 · New group). Search for games on the left, see
-// your picks on the right, then Create group. Editing a group uses the same page.
+// the picked games on the right, then Create group. Editing a group uses the same page.
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
@@ -149,9 +149,9 @@ export function NewGroupPage() {
     );
   };
 
-  let hint = "We'll find the 100 games most like these and start tracking them every day.";
-  if (picks.length < MIN_PICKS) hint = `Pick at least ${MIN_PICKS} games. ${hint}`;
-  if (saving) hint = "Finding similar games on Steam. This takes about 30 seconds...";
+  let hint = "Adds the 100 most similar games and tracks them daily.";
+  if (picks.length < MIN_PICKS) hint = `Needs at least ${MIN_PICKS} games. ${hint}`;
+  if (saving) hint = "Finding similar games on Steam (about 30 seconds)...";
 
   return (
     <main className="page">
@@ -197,12 +197,12 @@ export function NewGroupPage() {
           </div>
           <Card gap={300}>
             <div className="label-row">
-              <h2 className="body-strong">Your picks</h2>
+              <h2 className="body-strong">Picked games</h2>
               <p className="small muted">
                 {picks.length} of {MAX_PICKS}
               </p>
             </div>
-            {picks.length === 0 && <p className="empty-note">Search for a game on the left and add it here.</p>}
+            {picks.length === 0 && <p className="empty-note">No games picked yet.</p>}
             {picks.map((game) => (
               <GameRow
                 key={game.app_id}

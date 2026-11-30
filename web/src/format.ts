@@ -17,6 +17,12 @@ export function formatChange(value: number | null | undefined): string {
   return `${rounded > 0 ? "+" : ""}${rounded}%`;
 }
 
+// "up" or "down" for coloring a change, or "" when it's flat or missing.
+export function changeTone(value: number | null | undefined): string {
+  if (value == null || Math.round(value) === 0) return "";
+  return value > 0 ? "up" : "down";
+}
+
 export function formatPrice(cents: number | null | undefined, currency?: string | null): string {
   if (cents == null) return MISSING;
   if (cents === 0) return "Free";

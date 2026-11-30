@@ -10,7 +10,8 @@ Routes:
   GET    /api/games?ids=1,2,3            Rating and review count for specific games.
   POST   /api/groups                     Make a group, or update one (takes about 30 seconds).
                                          Then collects its numbers in the background.
-  GET    /api/groups/{slug}              Everything on a group's page.
+  GET    /api/groups/{slug}              Everything on a group's page. If today's numbers
+                                         aren't in yet, starts collecting them too.
   GET    /api/groups/{slug}/export.csv   The group's games as a CSV file.
   DELETE /api/groups/{slug}              Delete a group.
 
@@ -33,7 +34,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from api.refresh import Refresher
-from collector import dashboard, db, groups, similarity
+from collector import dashboard, db, groups, similarity, store
 from collector.http_client import HttpClient, HttpError
 from collector.steam import SearchHit, SteamClient, StoreItem
 
@@ -364,19 +365,43 @@ def _page_or_404(conn: psycopg.Connection, slug: str) -> dashboard.GroupPage:
     return page
 
 
+def start_refresh_if_stale(
+    conn: psycopg.Connection, slug: str, steam: SteamClient, background: BackgroundTasks
+) -> None:
+    """Starts collecting a group in the background if today's numbers aren't saved yet.
+
+    So opening a group adds today's numbers on top of the days already saved, even when the
+    daily scheduled run hasn't happened.
+
+    Args:
+        conn: Database connection.
+        slug: The group's key.
+        steam: The Steam client.
+        background: Where to queue the collecting that runs after the answer is sent.
+    """
+    if refresher.status(slug) is None and not store.group_collected_today(conn, slug):
+        refresher.mark_waiting(slug)
+        background.add_task(refresher.refresh, slug, steam, get_http())
+
+
 @app.get("/api/groups/{slug}")
-def group_page(slug: str, conn: Conn) -> dict[str, object]:
-    """Gets everything on a group's page.
+def group_page(
+    slug: str, conn: Conn, steam: Steam, background: BackgroundTasks
+) -> dict[str, object]:
+    """Gets everything on a group's page, and starts collecting today's numbers if needed.
 
     Args:
         slug: The group's key.
         conn: Database connection.
+        steam: The Steam client.
+        background: Where to queue collecting if today's numbers aren't in yet.
 
     Returns:
         The page data, plus "refreshing": what the background collecting is doing for this
         group right now ("waiting", a step name like "players" or "reviews"), or None.
     """
     page = _page_or_404(conn, slug).to_dict()
+    start_refresh_if_stale(conn, slug, steam, background)
     page["refreshing"] = refresher.status(slug)
     return page
 

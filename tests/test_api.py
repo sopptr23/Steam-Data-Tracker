@@ -200,6 +200,8 @@ def client(monkeypatch):
     main.app.dependency_overrides[main.get_conn] = lambda: conn
     main._tag_names = None
     monkeypatch.setattr(main, "refresher", FakeRefresher())
+    # Groups count as already collected today unless a test says otherwise.
+    monkeypatch.setattr(main.store, "group_collected_today", lambda conn, slug: True)
     yield TestClient(main.app), steam, conn
     main.app.dependency_overrides.clear()
 
@@ -335,6 +337,24 @@ def _page():
     stats = dashboard.GroupStats(None, None, None, 1, 1, None, 0)
     row = dashboard.GameRow(1, "Balatro", True, 80.0, *[None] * 11)
     return dashboard.GroupPage("decks", "Decks", "2026-11-28", 100, [], [], [], stats, games=[row])
+
+
+def test_opening_a_stale_group_starts_collecting(client, monkeypatch):
+    http, _, _ = client
+    monkeypatch.setattr(dashboard, "group_page", lambda conn, slug: _page())
+    monkeypatch.setattr(main.store, "group_collected_today", lambda conn, slug: False)
+    page = http.get("/api/groups/decks").json()
+    assert page["refreshing"] == "waiting"
+    assert main.refresher.started == ["decks"]
+    http.get("/api/groups/decks")  # Already collecting, so it doesn't start a second time.
+    assert main.refresher.started == ["decks"]
+
+
+def test_opening_a_fresh_group_does_not_collect(client, monkeypatch):
+    http, _, _ = client
+    monkeypatch.setattr(dashboard, "group_page", lambda conn, slug: _page())
+    assert http.get("/api/groups/decks").json()["refreshing"] is None
+    assert main.refresher.started == []
 
 
 def test_group_page_and_export(client, monkeypatch):

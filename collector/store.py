@@ -186,6 +186,45 @@ def save_snapshot(
     conn.execute(snapshot_query(columns), (app_id, day, *(values[c] for c in columns)))
 
 
+def save_peaks(conn: psycopg.Connection, app_id: int, peaks: Mapping[date, int]) -> None:
+    """Saves a game's peak players for several days at once (one row per day).
+
+    Other numbers already saved for those days stay as they are.
+
+    Args:
+        conn: An open database connection.
+        app_id: Steam app ID.
+        peaks: Day to the most players seen that day.
+
+    Raises:
+        psycopg.Error: If the query failed.
+    """
+    if not peaks:
+        return
+    conn.cursor().executemany(
+        snapshot_query(["players_peak"]), [(app_id, day, peak) for day, peak in peaks.items()]
+    )
+
+
+def group_collected_today(conn: psycopg.Connection, slug: str) -> bool:
+    """Checks whether today's player counts are already saved for a group.
+
+    Args:
+        conn: An open database connection.
+        slug: The group's key.
+
+    Returns:
+        True if at least one of the group's games has a player count for today (UTC).
+    """
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM game_snapshots s"
+        " JOIN game_segments gs USING (app_id) JOIN segments sg USING (segment_id)"
+        " WHERE sg.slug = %s AND s.snapshot_date = %s AND s.players_current IS NOT NULL)",
+        (slug, utc_today()),
+    ).fetchone()
+    return bool(row and row[0])
+
+
 def save_details(conn: psycopg.Connection, details: AppDetails) -> None:
     """Updates a game's store details (name, type, release date, genres, and so on).
 

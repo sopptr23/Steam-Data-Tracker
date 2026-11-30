@@ -77,6 +77,7 @@ JOIN games g USING (app_id)
 LEFT JOIN LATERAL (
     SELECT COALESCE(players_peak, players_current) AS value FROM game_snapshots s
     WHERE s.app_id = gs.app_id AND COALESCE(players_peak, players_current) IS NOT NULL
+      AND s.snapshot_date < (now() AT TIME ZONE 'utc')::date
     ORDER BY snapshot_date DESC LIMIT 1) peak ON true
 LEFT JOIN LATERAL (
     SELECT review_pct_positive, review_count FROM game_snapshots s
@@ -97,11 +98,13 @@ WHERE gs.segment_id = %s
 ORDER BY gs.is_seed DESC, gs.similarity_pct DESC NULLS LAST, g.name
 """
 
+# The chart, movers and peak column only use finished days: today is still going.
 _SERIES_SQL = """
 SELECT s.snapshot_date, sum(COALESCE(s.players_peak, s.players_current))::int
 FROM game_snapshots s JOIN game_segments gs USING (app_id)
 WHERE gs.segment_id = %s
-  AND s.snapshot_date > (now() AT TIME ZONE 'utc')::date - %s
+  AND s.snapshot_date >= (now() AT TIME ZONE 'utc')::date - %s
+  AND s.snapshot_date < (now() AT TIME ZONE 'utc')::date
   AND COALESCE(s.players_peak, s.players_current) IS NOT NULL
 GROUP BY s.snapshot_date
 ORDER BY s.snapshot_date
@@ -112,10 +115,11 @@ _MOVERS_SQL = """
 WITH weeks AS (
     SELECT s.app_id,
            avg(COALESCE(s.players_peak, s.players_current)) FILTER (
-               WHERE s.snapshot_date > (now() AT TIME ZONE 'utc')::date - 7) AS this_week,
+               WHERE s.snapshot_date >= (now() AT TIME ZONE 'utc')::date - 7
+                 AND s.snapshot_date < (now() AT TIME ZONE 'utc')::date) AS this_week,
            avg(COALESCE(s.players_peak, s.players_current)) FILTER (
-               WHERE s.snapshot_date <= (now() AT TIME ZONE 'utc')::date - 7
-                 AND s.snapshot_date > (now() AT TIME ZONE 'utc')::date - 14) AS last_week
+               WHERE s.snapshot_date >= (now() AT TIME ZONE 'utc')::date - 14
+                 AND s.snapshot_date < (now() AT TIME ZONE 'utc')::date - 7) AS last_week
     FROM game_snapshots s JOIN game_segments gs USING (app_id)
     WHERE gs.segment_id = %s
     GROUP BY s.app_id

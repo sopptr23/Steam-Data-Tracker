@@ -1,16 +1,16 @@
 // A group's page with all its numbers (Figma: B3 · Group page).
 import { useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { GamesTable } from "../components/GamesTable";
 import { LineChart } from "../components/LineChart";
 import { StatCard } from "../components/StatCard";
-import { BackLink, ButtonLink, Card, CardHead, ErrorBox, Tags } from "../components/ui";
-import { describeUpdated, formatChange, formatNumber, formatPrice, joinNames } from "../format";
+import { BackLink, ButtonLink, Card, CardHead, ErrorBox, Tabs, Tags } from "../components/ui";
+import { changeTone, describeUpdated, formatChange, formatNumber, formatPrice, joinNames } from "../format";
 import type { GroupPage as GroupPageData, Mover, Phrase } from "../types";
 import { useLoad, usePageTitle } from "../useLoad";
 
-const WAITING = "Shows up after the daily collector runs";
+const WAITING = "Fills in after the daily run";
 export const POLL_MS = 10_000;
 
 // Plain words for each collecting step, for the banner.
@@ -18,19 +18,19 @@ const STEP_NAMES: Record<string, string> = {
   ratings: "ratings and tags",
   prices: "prices",
   players: "player counts",
-  steamspy: "peak players and owners",
+  steamspy: "owners and playtime",
+  history: "the last 30 days of player counts",
   details: "store details",
 };
 
 // The banner shown while the app collects this group's numbers in the background.
 export function RefreshBanner({ status }: { status: string }) {
-  let text = "Getting today's numbers for these games. This page updates by itself in a few minutes.";
+  let text = "Collecting today's numbers. The page updates on its own in a few minutes.";
   if (status === "reviews") {
     text =
-      "The numbers are in. Now reading recent reviews for what players like and don't like. " +
-      "This can take about 20 minutes, and the page updates by itself.";
+      "Numbers are in, now reading recent reviews (about 20 minutes). The page updates on its own.";
   } else if (STEP_NAMES[status]) {
-    text = `Getting today's numbers for these games (now: ${STEP_NAMES[status]}). This page updates by itself.`;
+    text = `Collecting today's numbers (now: ${STEP_NAMES[status]}). The page updates on its own.`;
   }
   return (
     <p className="notice" role="status">
@@ -39,15 +39,23 @@ export function RefreshBanner({ status }: { status: string }) {
   );
 }
 
+// The line under the peak players number. The change needs a day from last week to compare to.
+function peakNote(peak: number | null, changePct: number | null): string {
+  if (peak == null) return WAITING;
+  if (changePct == null) return "Change vs last week shows after 7 days";
+  return `${formatChange(changePct)} vs last week`;
+}
+
 function Stats({ page }: { page: GroupPageData }) {
   const s = page.stats;
   const found = s.games_tracked - s.seeds;
   return (
-    <div className="stats">
+    <section className="stats" aria-label="Summary">
       <StatCard
         label="Peak players yesterday"
         value={s.peak_players == null ? "No data yet" : formatNumber(s.peak_players)}
-        note={s.peak_change_pct == null ? WAITING : `${formatChange(s.peak_change_pct)} vs last week`}
+        note={peakNote(s.peak_players, s.peak_change_pct)}
+        noteClass={(s.peak_players != null && changeTone(s.peak_change_pct)) || "faint"}
       />
       <StatCard
         label="Average rating"
@@ -60,7 +68,7 @@ function Stats({ page }: { page: GroupPageData }) {
         value={s.avg_price_cents == null ? "No data yet" : formatPrice(s.avg_price_cents)}
         note={s.avg_price_cents == null ? WAITING : `${s.on_sale} on sale today`}
       />
-    </div>
+    </section>
   );
 }
 
@@ -92,7 +100,7 @@ function MoversCard({ movers }: { movers: Mover[] }) {
           <span className="num muted" style={{ width: 96 }}>
             {formatNumber(m.peak)} peak
           </span>
-          <span className="num small-strong" style={{ width: 56 }}>
+          <span className={`num small-strong ${changeTone(m.change_pct)}`} style={{ width: 56 }}>
             {formatChange(m.change_pct)}
           </span>
         </div>
@@ -102,12 +110,56 @@ function MoversCard({ movers }: { movers: Mover[] }) {
 }
 
 function reviewsNote(count: number): string {
-  if (count === 0) return "From the 100 newest English reviews of each game, once the collector saves them.";
-  return `From ${formatNumber(count)} recent English reviews of these games.`;
+  if (count === 0) return "Based on the 100 newest English reviews per game, once collected.";
+  return `Based on ${formatNumber(count)} recent English reviews.`;
+}
+
+// The players chart, biggest movers and shared tags.
+function OverviewTab({ page }: { page: GroupPageData }) {
+  return (
+    <>
+      <Card gap={400}>
+        <div className="label-row">
+          <h2 className="body-strong">Peak players, last 30 days</h2>
+          <p className="small muted">Daily peak, all {page.stats.games_tracked} games added up</p>
+        </div>
+        <LineChart
+          points={page.players_series}
+          emptyMessage="No player history yet. It shows up a few minutes after this group is collected."
+        />
+      </Card>
+      <div className="two-up">
+        <MoversCard movers={page.movers} />
+        <Card gap={300}>
+          <h2 className="body-strong">Common tags</h2>
+          {page.top_tags.length > 0 ? <Tags labels={page.top_tags} /> : <p className="empty-note">No tags yet.</p>}
+        </Card>
+      </div>
+    </>
+  );
+}
+
+// What players like and don't like, from the saved reviews.
+function ReviewsTab({ page }: { page: GroupPageData }) {
+  return (
+    <>
+      <div className="two-up">
+        <PhraseCard title="What players like" subtitle="Words that show up more in positive reviews" phrases={page.likes} />
+        <PhraseCard
+          title="What players don't like"
+          subtitle="Words that show up more in negative reviews"
+          phrases={page.dislikes}
+        />
+      </div>
+      <p className="small faint">{reviewsNote(page.review_count)}</p>
+    </>
+  );
 }
 
 function GroupDetails({ page }: { page: GroupPageData }) {
   const seeds = joinNames(page.seeds.map((s) => s.name));
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "overview";
   return (
     <>
       <div className="header-row">
@@ -129,33 +181,16 @@ function GroupDetails({ page }: { page: GroupPageData }) {
       </div>
       {page.refreshing && <RefreshBanner status={page.refreshing} />}
       <Stats page={page} />
-      <Card gap={400}>
-        <div className="label-row">
-          <h2 className="body-strong">Peak players, last 30 days</h2>
-          <p className="small muted">Daily peak, all {page.stats.games_tracked} games added up</p>
-        </div>
-        <LineChart
-          points={page.players_series}
-          emptyMessage="No daily numbers yet. The chart fills in once the daily collector has run for a couple of days."
-        />
-      </Card>
-      <div className="two-up">
-        <PhraseCard title="What players like" subtitle="Words that show up more in positive reviews" phrases={page.likes} />
-        <PhraseCard
-          title="What players don't like"
-          subtitle="Words that show up more in negative reviews"
-          phrases={page.dislikes}
-        />
-      </div>
-      <p className="small faint">{reviewsNote(page.review_count)}</p>
-      <div className="two-up">
-        <MoversCard movers={page.movers} />
-        <Card gap={300}>
-          <h2 className="body-strong">What these games have in common</h2>
-          {page.top_tags.length > 0 ? <Tags labels={page.top_tags} /> : <p className="empty-note">No tags yet.</p>}
-        </Card>
-      </div>
-      <GamesTable games={page.games} />
+      <Tabs
+        label="Group details"
+        active={tab}
+        onChange={(id) => setParams({ tab: id }, { replace: true })}
+        tabs={[
+          { id: "overview", label: "Overview", content: <OverviewTab page={page} /> },
+          { id: "reviews", label: "Reviews", content: <ReviewsTab page={page} /> },
+          { id: "games", label: `Games (${page.games.length})`, content: <GamesTable games={page.games} /> },
+        ]}
+      />
     </>
   );
 }

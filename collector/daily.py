@@ -5,9 +5,10 @@ Steps, in order:
 1. Ratings and tags for every game (a few big batched requests).
 2. Prices and discounts for every game (batched too).
 3. How many people are playing right now, one request per game.
-4. SteamSpy's peak players for yesterday, owners, playtime, and review counts, one per game.
-5. Store details (genres, release date, and so on), but only for games not checked in a week.
-6. The newest reviews for some of the games, so each game gets fresh reviews about weekly.
+4. SteamSpy's owners, playtime, review counts, and yesterday's peak players, one per game.
+5. Daily peak players for the last 30 days from SteamCharts, one request per game.
+6. Store details (genres, release date, and so on), but only for games not checked in a week.
+7. The newest reviews for some of the games, so each game gets fresh reviews about weekly.
 
 If one game fails, the problem gets logged and the run moves on to the next game. Running it
 twice in one day just updates that day's numbers.
@@ -23,11 +24,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 import psycopg
 
-from collector import community, steamspy, store
+from collector import community, steamcharts, steamspy, store
 from collector.http_client import HttpClient, HttpError
 from collector.steam import SteamClient
 
@@ -203,7 +204,10 @@ def collect_players(
 def collect_steamspy(
     conn: psycopg.Connection, http: HttpClient, app_ids: list[int], day: date, report: Report
 ) -> None:
-    """Saves SteamSpy's peak players, owners, playtime, and review counts for each game.
+    """Saves SteamSpy's owners, playtime, and review counts for each game.
+
+    SteamSpy's peak players are for yesterday, so they go on yesterday's row. The history step
+    that runs after this replaces them with SteamCharts' numbers when SteamCharts has the game.
 
     Args:
         conn: An open database connection.
@@ -212,6 +216,7 @@ def collect_steamspy(
         day: The snapshot day.
         report: Where to count results.
     """
+    yesterday = day - timedelta(days=1)
 
     def one(app_id: int) -> bool:
         spy = steamspy.get_app(http, app_id)
@@ -222,7 +227,6 @@ def collect_steamspy(
             app_id,
             day,
             {
-                "players_peak": spy.peak_players,
                 "owners_low": spy.owners_low,
                 "owners_high": spy.owners_high,
                 "playtime_avg_minutes": spy.playtime_avg_minutes,
@@ -231,9 +235,35 @@ def collect_steamspy(
                 "reviews_negative": spy.reviews_negative,
             },
         )
+        if spy.peak_players is not None:
+            store.save_snapshot(conn, app_id, yesterday, {"players_peak": spy.peak_players})
         return True
 
     _each_game("steamspy", app_ids, report, one)
+
+
+def collect_history(
+    conn: psycopg.Connection, http: HttpClient, app_ids: list[int], day: date, report: Report
+) -> None:
+    """Saves each game's daily peak players for the last 30 days, from SteamCharts.
+
+    This is what gives a new group's chart a month of history right away. Running it every
+    day also keeps recent days exact, since SteamCharts counts every hour.
+
+    Args:
+        conn: An open database connection.
+        http: The shared HTTP client.
+        app_ids: The games.
+        day: Today's snapshot day. Only days before it are saved.
+        report: Where to count results.
+    """
+
+    def one(app_id: int) -> bool:
+        peaks = steamcharts.daily_peaks(http, app_id, today=day)
+        store.save_peaks(conn, app_id, peaks)
+        return bool(peaks)
+
+    _each_game("history", app_ids, report, one)
 
 
 def collect_details(
@@ -304,7 +334,7 @@ def run(
         review_games: The most games to refresh reviews for. 0 skips reviews.
         app_ids: Only collect these games. Defaults to every game in any group.
         on_step: Called with each step's name ("ratings", "prices", "players", "steamspy",
-            "details", "reviews") as it starts, so a caller can show progress.
+            "history", "details", "reviews") as it starts, so a caller can show progress.
 
     Returns:
         What happened.
@@ -328,6 +358,8 @@ def run(
     collect_players(conn, steam, app_ids, day, report)
     step("steamspy")
     collect_steamspy(conn, http, app_ids, day, report)
+    step("history")
+    collect_history(conn, http, app_ids, day, report)
     step("details")
     collect_details(conn, steam, app_ids, report)
     if review_games > 0:

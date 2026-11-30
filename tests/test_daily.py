@@ -1,6 +1,6 @@
 """Tests for the daily run, with Steam, SteamSpy, reviews and the database all faked."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -12,6 +12,7 @@ from collector.steam import AppDetails, Price, ReviewSummary, StoreItem
 from collector.steamspy import SteamSpyApp
 
 DAY = date(2026, 11, 29)
+YESTERDAY = DAY - timedelta(days=1)
 
 
 def item(app_id, tags=None, reviews=(1000, 90)):
@@ -161,14 +162,31 @@ def db_calls(monkeypatch):
     Returns:
         A dict with the tracked games (editable) and the recorded calls.
     """
-    calls = {"tracked": [1, 2], "due_details": [1], "due_reviews": [2], "snapshots": {}, "log": []}
+    calls = {
+        "tracked": [1, 2],
+        "due_details": [1],
+        "due_reviews": [2],
+        "snapshots": {},
+        "earlier": {},
+        "peaks": {},
+        "log": [],
+    }
 
     def save_snapshot(conn, app_id, day, values):
-        assert day == DAY
-        calls["snapshots"].setdefault(app_id, {}).update(values)
+        # Today's numbers go in "snapshots"; numbers for earlier days go in "earlier".
+        target = calls["snapshots"] if day == DAY else calls["earlier"].setdefault(day, {})
+        target.setdefault(app_id, {}).update(values)
+
+    def save_peaks(conn, app_id, peaks):
+        calls["peaks"][app_id] = dict(peaks)
 
     monkeypatch.setattr(store, "tracked_games", lambda conn: list(calls["tracked"]))
     monkeypatch.setattr(store, "save_snapshot", save_snapshot)
+    monkeypatch.setattr(store, "save_peaks", save_peaks)
+    history = {1: {YESTERDAY: 950}, 2: {}}
+    monkeypatch.setattr(
+        daily.steamcharts, "daily_peaks", lambda http, app_id, today: history[app_id]
+    )
     monkeypatch.setattr(
         store, "games_due_for_details", lambda conn, ids, days: calls["due_details"]
     )
@@ -231,7 +249,10 @@ def test_full_run_saves_every_number(db_calls):
         "USD",
     )
     assert game1["players_current"] == 1234
-    assert (game1["players_peak"], game1["owners_high"], game1["reviews_negative"]) == (900, 20, 5)
+    assert (game1["owners_high"], game1["reviews_negative"]) == (20, 5)
+    assert "players_peak" not in game1  # Peaks belong to the day they happened.
+    assert db_calls["earlier"][YESTERDAY][1] == {"players_peak": 900}  # SteamSpy: yesterday.
+    assert db_calls["peaks"] == {1: {YESTERDAY: 950}, 2: {}}  # SteamCharts history.
     game2 = db_calls["snapshots"][2]
     assert game2 == {
         "price_initial_cents": 0,
@@ -247,6 +268,7 @@ def test_full_run_saves_every_number(db_calls):
         "prices": 2,
         "players": 1,
         "steamspy": 1,
+        "history": 1,
         "details": 1,
         "reviews": 1,
     }
@@ -313,4 +335,4 @@ def test_run_can_cover_just_some_games_and_reports_steps(db_calls):
     report = daily.run(FakeConn(), full_steam(), None, day=DAY, app_ids=[1], on_step=steps.append)
     assert report.games == 1
     assert set(db_calls["snapshots"]) == {1}
-    assert steps == ["ratings", "prices", "players", "steamspy", "details", "reviews"]
+    assert steps == ["ratings", "prices", "players", "steamspy", "history", "details", "reviews"]

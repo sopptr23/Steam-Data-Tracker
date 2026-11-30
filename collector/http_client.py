@@ -30,6 +30,7 @@ DEFAULT_MIN_INTERVALS: dict[str, float] = {
     "steamcommunity.com": 1.5,
     "api.steampowered.com": 0.5,
     "steamspy.com": 1.0,  # SteamSpy asks for 1 request per second at most.
+    "steamcharts.com": 1.0,  # Not run by Steam, so we go easy on it too.
 }
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_RETRY_AFTER_SECONDS = 300.0

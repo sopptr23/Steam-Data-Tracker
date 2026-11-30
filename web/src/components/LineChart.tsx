@@ -36,23 +36,37 @@ export function LineChart({ points, emptyMessage }: LineChartProps) {
   const last = points[points.length - 1];
   return (
     <>
-      <svg
-        className="chart"
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={`Peak players from ${formatShortDate(first.date)} to ${formatShortDate(last.date)}, ending at ${formatNumber(last.players)}`}
-      >
-        <path
-          d={linePath(values)}
-          fill="none"
-          stroke="var(--text)"
-          strokeWidth="2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
+      <div className="chart-wrap">
+        <svg
+          className="chart"
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`Peak players from ${formatShortDate(first.date)} to ${formatShortDate(last.date)}, ending at ${formatNumber(last.players)}`}
+        >
+          {/* Faint lines at the top and bottom, where the max and min labels sit. */}
+          <line x1="0" x2={WIDTH} y1={PADDING} y2={PADDING} stroke="var(--border)" vectorEffect="non-scaling-stroke" />
+          <line
+            x1="0"
+            x2={WIDTH}
+            y1={HEIGHT - PADDING}
+            y2={HEIGHT - PADDING}
+            stroke="var(--border)"
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d={linePath(values)}
+            fill="none"
+            stroke="var(--text)"
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <span className="chart-label chart-max">{formatNumber(Math.max(...values))}</span>
+        <span className="chart-label chart-min">{formatNumber(Math.min(...values))}</span>
+      </div>
       <div className="label-row small faint">
         <span>{formatShortDate(first.date)}</span>
         <span>{formatShortDate(last.date)}</span>

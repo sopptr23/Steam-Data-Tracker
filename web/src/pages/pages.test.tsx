@@ -53,15 +53,21 @@ describe("Groups page", () => {
     });
     renderAt("/");
     expect(screen.getByRole("link", { name: /New group/ }).getAttribute("href")).toBe("/new");
-    const card = await screen.findByRole("link", { name: /Roguelike Deckbuilders/ });
-    expect(card.getAttribute("href")).toBe("/groups/decks");
-    expect(card.textContent).toContain("From Balatro and Slay the Spire");
+    const row = await screen.findByRole("link", { name: /Roguelike Deckbuilders/ });
+    expect(row.getAttribute("href")).toBe("/groups/decks");
+    expect(row.textContent).toContain("100 games · Balatro, Slay the Spire");
+  });
+
+  it("says when there are no groups yet", async () => {
+    fakeApi({ "GET /api/groups": [] });
+    renderAt("/");
+    expect(await screen.findByText(/No groups yet/)).toBeTruthy();
   });
 
   it("shows an error when the API is down", async () => {
     fakeApi({});
     renderAt("/");
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load your groups");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load groups");
   });
 });
 
@@ -101,7 +107,7 @@ describe("New group page", () => {
     await user.type(screen.getByLabelText("Search Steam for a game"), "bal");
     await user.click(await screen.findByRole("button", { name: "Add" }, { timeout: 2000 }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.getByText(/Search for a game on the left/)).toBeTruthy();
+    expect(screen.getByText("No games picked yet.")).toBeTruthy();
   });
 });
 
@@ -132,7 +138,7 @@ describe("Group page", () => {
     expect(screen.getByText("88%")).toBeTruthy();
     expect(screen.getByText("deck building")).toBeTruthy();
     expect(screen.getByText("Not enough reviews saved yet.")).toBeTruthy();
-    expect(screen.getByText(/No daily numbers yet/)).toBeTruthy();
+    expect(screen.getByText(/No player history yet/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Export CSV" }).getAttribute("href")).toBe("/api/groups/decks/export.csv");
     expect(screen.getByRole("link", { name: "Edit group" }).getAttribute("href")).toBe("/groups/decks/edit");
     expect(screen.queryByRole("status")).toBeNull(); // No banner when nothing is being collected.
@@ -164,6 +170,35 @@ describe("Group page", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("says the weekly change comes later when there's a peak but no last week yet", async () => {
+    fakeApi({ "GET /api/groups/decks": { ...page, stats: { ...page.stats, peak_players: 298144 } } });
+    renderAt("/groups/decks");
+    expect(await screen.findByText("298,144")).toBeTruthy();
+    expect(screen.getByText("Change vs last week shows after 7 days")).toBeTruthy();
+  });
+
+  it("splits the page into tabs and remembers the chosen one in the address", async () => {
+    fakeApi({ "GET /api/groups/decks": page });
+    const user = userEvent.setup();
+    renderAt("/groups/decks");
+    const overview = await screen.findByRole("tab", { name: "Overview" });
+    expect(overview.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel", { name: "Overview" }).textContent).toContain("Peak players, last 30 days");
+
+    await user.click(screen.getByRole("tab", { name: "Reviews" }));
+    expect(screen.getByRole("tabpanel", { name: "Reviews" }).textContent).toContain("deck building");
+    expect(screen.queryByRole("tabpanel", { name: "Overview" })).toBeNull();
+
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Games (0)" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("opens the tab named in the address", async () => {
+    fakeApi({ "GET /api/groups/decks": page });
+    renderAt("/groups/decks?tab=reviews");
+    expect((await screen.findByRole("tab", { name: "Reviews" })).getAttribute("aria-selected")).toBe("true");
   });
 
   it("says when reviews are being read", () => {
