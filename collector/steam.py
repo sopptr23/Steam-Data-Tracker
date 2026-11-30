@@ -1,7 +1,8 @@
 """Gets game data from the Steam store and Steam's Web API.
 
 This covers searching games by name, store page details, user tags, ratings, current player
-counts, and finding games by tag. None of these need an API key, so we don't send one.
+counts, finding games by tag, and reviews over time (the store's review graph). None of these
+need an API key, so we don't send one.
 
 Typical usage example:
 
@@ -31,6 +32,7 @@ LANGUAGE = "english"
 STORE_ITEMS_BATCH = 50  # How many app IDs we ask GetItems about at once.
 PRICE_BATCH = 100  # How many app IDs we ask the store for prices about at once.
 TAGS_PER_GAME = 20  # Steam gives back at most 20 tags per game.
+LIST_PAGE_SIZE = 50  # Games per page when reading a whole store list.
 TAG_SEARCH_GAMES_ONLY = "998"  # Store search category for full games, so no DLC or soundtracks.
 GAME_ITEM_TYPE = 0  # GetItems type for full games. Soundtracks are 11, DLC is 4, mods are 2.
 
@@ -131,8 +133,11 @@ class StoreItem:
         tag_weights: Tag ID mapped to its weight (how strongly players voted for it). The
             strongest tag comes first.
         reviews: Review score, or None if the game doesn't have reviews yet.
-        release_date: When it came out on Steam, or None if it's not out yet.
+        release_date: When it came out on Steam, or None if it's not out yet. For a game that
+            started in Early Access, this is the full release.
         item_type: Steam's number for what kind of app it is. See GAME_ITEM_TYPE.
+        early_access_date: When an Early Access game first went on sale, or None if it never
+            was in Early Access.
     """
 
     app_id: int
@@ -141,11 +146,50 @@ class StoreItem:
     reviews: ReviewSummary | None = None
     release_date: date | None = None
     item_type: int | None = None
+    early_access_date: date | None = None
 
     @property
     def is_game(self) -> bool:
         """Whether this is a full game, not a soundtrack, DLC, or mod."""
         return self.item_type == GAME_ITEM_TYPE
+
+    @property
+    def launch_date(self) -> date | None:
+        """The first day people could buy and review it (Early Access counts), or None."""
+        return self.early_access_date or self.release_date
+
+
+@dataclass(frozen=True)
+class ReviewRollup:
+    """Review counts for one stretch of time (a week or a month) from the review histogram.
+
+    Attributes:
+        start: First day of the stretch (UTC).
+        up: Positive reviews posted in it.
+        down: Negative reviews posted in it.
+    """
+
+    start: date
+    up: int
+    down: int
+
+
+@dataclass(frozen=True)
+class ReviewHistogram:
+    """How many reviews a game got over time, from the store's review graph.
+
+    Steam splits the time into calendar months for most games, but uses weeks for some (often
+    ones with few reviews). Stretches with no reviews are left out.
+
+    Attributes:
+        start_date: The day reviews start (the launch, Early Access included), or None.
+        rollup_type: "month" or "week".
+        rollups: The stretches, oldest first.
+    """
+
+    start_date: date | None
+    rollup_type: str
+    rollups: tuple[ReviewRollup, ...]
 
 
 @dataclass(frozen=True)
@@ -273,14 +317,51 @@ def _store_item(raw: dict[str, Any]) -> StoreItem:
         The item, with its tags sorted strongest first.
     """
     tags = sorted(raw.get("tags") or [], key=lambda t: -int(t.get("weight", 0)))
-    released = (raw.get("release") or {}).get("steam_release_date")
+    release = raw.get("release") or {}
     return StoreItem(
         app_id=int(raw["appid"]),
         name=str(raw.get("name", "")),
         tag_weights={int(t["tagid"]): int(t.get("weight", 0)) for t in tags},
         reviews=_review_summary(raw.get("reviews")),
-        release_date=datetime.fromtimestamp(int(released), UTC).date() if released else None,
+        release_date=_utc_date(release.get("steam_release_date")),
         item_type=int(raw["type"]) if "type" in raw else None,
+        early_access_date=_utc_date(release.get("original_steam_release_date")),
+    )
+
+
+def _utc_date(timestamp: int | str | None) -> date | None:
+    """Turns a Unix timestamp from Steam (sometimes sent as text) into a UTC date.
+
+    Args:
+        timestamp: Seconds since 1970, or None.
+
+    Returns:
+        The date, or None if there's no timestamp.
+    """
+    return datetime.fromtimestamp(int(timestamp), UTC).date() if timestamp else None
+
+
+def _review_histogram(results: dict[str, Any]) -> ReviewHistogram:
+    """Makes a ReviewHistogram from the ``results`` part of an ``appreviewhistogram`` response.
+
+    Args:
+        results: The raw results. Games with no reviews have no ``rollups`` at all.
+
+    Returns:
+        The histogram.
+    """
+    rollups = tuple(
+        ReviewRollup(
+            start=_utc_date(r["date"]) or date.min,
+            up=int(r.get("recommendations_up", 0)),
+            down=int(r.get("recommendations_down", 0)),
+        )
+        for r in results.get("rollups") or []
+    )
+    return ReviewHistogram(
+        start_date=_utc_date(results.get("start_date")),
+        rollup_type=str(results.get("rollup_type", "month")),
+        rollups=tuple(sorted(rollups, key=lambda r: r.start)),
     )
 
 
@@ -471,19 +552,89 @@ class SteamClient:
         Raises:
             HttpError: If the request failed.
         """
+        return self._search(
+            {
+                "start": start,
+                "tags": ",".join(str(t) for t in tag_ids),
+                "category1": TAG_SEARCH_GAMES_ONLY,
+            }
+        )
+
+    def list_by_release(self, start: int = 0) -> TagSearchPage:
+        """Lists every full game on the store, newest release first.
+
+        Args:
+            start: Which result to start from. Pages hold LIST_PAGE_SIZE games.
+
+        Returns:
+            One page of results.
+
+        Raises:
+            HttpError: If the request failed.
+        """
+        return self._search(
+            {"start": start, "sort_by": "Released_DESC", "category1": TAG_SEARCH_GAMES_ONLY}
+        )
+
+    def most_wishlisted(self, start: int = 0) -> TagSearchPage:
+        """Lists upcoming games by how many wishlists they have, most first.
+
+        Steam doesn't publish the wishlist counts, only this order.
+
+        Args:
+            start: Which result to start from. Pages hold LIST_PAGE_SIZE games.
+
+        Returns:
+            One page of results.
+
+        Raises:
+            HttpError: If the request failed.
+        """
+        return self._search({"start": start, "filter": "popularwishlist"})
+
+    def _search(self, params: dict[str, str | int]) -> TagSearchPage:
+        """Runs one store search and reads the app IDs out of the results.
+
+        Args:
+            params: The search's own parameters, like ``start`` and ``tags``.
+
+        Returns:
+            One page of results.
+
+        Raises:
+            HttpError: If the request failed.
+        """
         data = self._http.get_json(
             f"{STORE_URL}/search/results/",
             {
                 "query": "",
-                "start": start,
-                "count": 50,
-                "tags": ",".join(str(t) for t in tag_ids),
-                "category1": TAG_SEARCH_GAMES_ONLY,
+                "count": LIST_PAGE_SIZE,
                 "json": 1,
                 "infinite": 1,
                 "cc": COUNTRY,
                 "l": LANGUAGE,
+                **params,
             },
         )
         app_ids = [int(a) for a in _SEARCH_APPID.findall(data.get("results_html", ""))]
         return TagSearchPage(list(dict.fromkeys(app_ids)), int(data.get("total_count", 0)))
+
+    def get_review_histogram(self, app_id: int) -> ReviewHistogram | None:
+        """Gets how many reviews a game got per week or month, from the store's review graph.
+
+        The counts cover every language, like the store's total review count.
+
+        Args:
+            app_id: Steam app ID.
+
+        Returns:
+            The histogram, or None if the store has no review graph for this app.
+
+        Raises:
+            HttpError: If the request failed.
+        """
+        data = self._http.get_json(f"{STORE_URL}/appreviewhistogram/{app_id}", {"l": LANGUAGE})
+        results = (data or {}).get("results")
+        if not data or data.get("success") != 1 or not isinstance(results, dict):
+            return None
+        return _review_histogram(results)

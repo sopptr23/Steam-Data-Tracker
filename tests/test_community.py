@@ -8,6 +8,7 @@ import pytest
 
 from collector import community
 from collector.community import Review, parse_posted_date, parse_review_page
+from collector.http_client import HttpError
 
 TODAY = date(2026, 11, 28)  # The fixture pages were saved on this day.
 APP = 646570
@@ -129,3 +130,25 @@ def test_fetch_recent_reviews_stops_without_cursor(fake_http):
     reviews = community.fetch_recent_reviews(http, 1, max_reviews=100, today=TODAY)
     assert len(reviews) == 1
     assert len(http.calls) == 1
+
+
+def test_follower_count_uses_the_member_list_total(fixture_text):
+    # The group details say 9,507 (cached); the member list itself has 9,877.
+    assert community.parse_follower_count(fixture_text("community_members_4093320.xml")) == 9877
+    assert community.parse_follower_count("<response><error>No group</error></response>") is None
+
+
+def test_fetch_follower_count(fake_http, fixture_text):
+    http = fake_http(fixture_text("community_members_4093320.xml"))
+    assert community.fetch_follower_count(http, 4093320) == 9877
+    url, params = http.calls[0]
+    assert url.endswith("/games/4093320/memberslistxml/")
+    assert params == {"xml": 1}
+
+
+def test_fetch_follower_count_for_a_game_without_a_page(fake_http):
+    missing = HttpError("steamcommunity.com/games/1/memberslistxml/ failed", 404)
+    assert community.fetch_follower_count(fake_http(missing), 1) is None
+    broken = HttpError("steamcommunity.com/games/1/memberslistxml/ failed", 503)
+    with pytest.raises(HttpError):
+        community.fetch_follower_count(fake_http(broken), 1)

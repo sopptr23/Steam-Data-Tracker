@@ -90,3 +90,161 @@ export interface SaveGroupRequest {
   seed_app_ids: number[];
   slug?: string;
 }
+
+// Checks: a Steam game or a game idea compared with similar past games. These match
+// collector/comparables.py, collector/outcomes.py and collector/checks.py.
+
+export interface SteamTag {
+  tag_id: number;
+  name: string;
+}
+
+export type CheckKind = "steam_game" | "concept";
+export type CheckStatus = "running" | "done" | "failed";
+
+export interface CheckRow {
+  check_id: number;
+  kind: CheckKind;
+  name: string;
+  status: CheckStatus;
+  created_at: string;
+  median: number | null;
+  count: number | null;
+  share_over_1000: number | null;
+}
+
+export interface OutcomeSummary {
+  count: number;
+  median: number;
+  p25: number;
+  p75: number;
+  // [threshold, share from 0 to 1] pairs, like [1000, 0.22].
+  share_over: [number, number][];
+}
+
+export interface CurvePoint {
+  month: number;
+  p25: number;
+  median: number;
+  p75: number;
+}
+
+export interface Pace {
+  age_months: number;
+  reviews: number;
+  ahead_of_pct: number;
+  similar_start: OutcomeSummary | null;
+  curve: CurvePoint[];
+}
+
+export interface CheckTarget {
+  name: string;
+  app_id: number | null;
+  tags: string[];
+  price_cents: number | null;
+  price_band: string;
+  launch_date: string | null;
+  age_months: number | null;
+  age_days: number | null;
+  reviews_so_far: number | null;
+  // Running total of reviews by the end of months 1 to 12, for a game that's out.
+  reviews_by_month: number[] | null;
+  // Followers and wishlist rank when the check ran (Steam games only).
+  followers?: number | null;
+  wishlist_rank?: number | null;
+  wishlist_out_of?: number | null;
+}
+
+export interface Comparable {
+  app_id: number;
+  name: string;
+  similarity_pct: number;
+  launch_date: string | null;
+  price_cents: number | null;
+  rating_pct: number | null;
+  review_count: number | null;
+  year_one_reviews: number;
+  reviews_by_month: number[];
+}
+
+export interface Forecast {
+  month: number;
+  low: number;
+  mid: number;
+  high: number;
+  // "growth": this game's reviews so far, grown like similar games grew. "similar games": what
+  // similar games had at that point.
+  method: "growth" | "similar games";
+  // The day the forecast can be checked, or null until the game has a launch date.
+  due_date: string | null;
+}
+
+export interface Actual {
+  month: number;
+  reviews: number | null;
+  due_date: string;
+}
+
+export interface Actuals {
+  launch_date: string | null;
+  actuals: Actual[];
+}
+
+export interface CheckResult {
+  target: CheckTarget;
+  // Missing on checks saved before forecasts existed.
+  forecast?: Forecast[];
+  summary: OutcomeSummary | null;
+  pace: Pace | null;
+  comparables: Comparable[];
+  search_tags: string[];
+  candidates_checked: number;
+  // Games matching less than this % by tags were left out.
+  min_similarity_pct: number;
+  // The middle match % of the similar games. Low means the comparison is loose.
+  similarity_median: number | null;
+  same_price_band: boolean;
+  checked_on: string;
+}
+
+export interface CheckRequest {
+  app_id?: number;
+  name?: string;
+  tag_ids?: number[];
+  price_cents?: number;
+  release_month?: string;
+  same_price_band?: boolean;
+}
+
+export interface Check {
+  check_id: number;
+  kind: CheckKind;
+  name: string;
+  app_id: number | null;
+  inputs: CheckRequest;
+  status: CheckStatus;
+  result: CheckResult | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+  // The current step while it runs, like "Getting first-year reviews for 12 of 50 games".
+  progress: string | null;
+  // The newest followers and wishlist rank, which keep changing after the check ran.
+  attention?: Attention | null;
+}
+
+export interface Attention {
+  followers: number | null;
+  followers_on: string | null;
+  followers_week_ago: number | null;
+  wishlist_rank: number | null;
+  wishlist_out_of: number | null;
+  rank_on: string | null;
+}
+
+export interface JobStatus {
+  running: boolean;
+  steps: string[];
+  catalog_games: number;
+  catalog_ready: boolean;
+}

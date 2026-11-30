@@ -198,3 +198,68 @@ def test_search_by_tags_ignores_bundles(fake_http):
     html = '<a data-ds-appid="1,2,3"></a><a data-ds-appid="7"></a><a data-ds-appid="7"></a>'
     page = SteamClient(fake_http({"results_html": html, "total_count": 2})).search_by_tags([1])
     assert page.app_ids == [7]
+
+
+def test_store_items_know_the_early_access_launch(fake_http, fixture_json):
+    items = SteamClient(fake_http(fixture_json("getitems_646570_2379780.json"))).get_store_items(
+        [SLAY_THE_SPIRE, BALATRO]
+    )
+    spire, balatro = items[SLAY_THE_SPIRE], items[BALATRO]
+    assert spire.early_access_date == date(2017, 11, 15)
+    assert spire.launch_date == date(2017, 11, 15)  # Early Access counts as the launch.
+    assert balatro.early_access_date is None
+    assert balatro.launch_date == balatro.release_date
+
+
+def test_review_histogram_in_months(fake_http, fixture_json):
+    http = fake_http(fixture_json("appreviewhistogram_646570_monthly.json"))
+    histogram = SteamClient(http).get_review_histogram(SLAY_THE_SPIRE)
+
+    assert http.calls[0][0].endswith(f"/appreviewhistogram/{SLAY_THE_SPIRE}")
+    assert histogram.rollup_type == "month"
+    assert histogram.start_date == date(2017, 11, 15)
+    first = histogram.rollups[0]
+    assert (first.start, first.up, first.down) == (date(2017, 11, 1), 88, 1)
+    assert [r.start for r in histogram.rollups] == sorted(r.start for r in histogram.rollups)
+
+
+def test_review_histogram_in_weeks(fake_http, fixture_json):
+    histogram = SteamClient(
+        fake_http(fixture_json("appreviewhistogram_3978710_weekly.json"))
+    ).get_review_histogram(3978710)
+    assert histogram.rollup_type == "week"
+    assert histogram.start_date == date(2025, 10, 27)
+    assert histogram.rollups[0].start == date(2025, 10, 27)
+    assert (histogram.rollups[0].up, histogram.rollups[0].down) == (21, 1)
+
+
+def test_review_histogram_with_no_reviews_yet(fake_http, fixture_json):
+    # Steam sends the dates as text here and leaves out the rollups.
+    histogram = SteamClient(
+        fake_http(fixture_json("appreviewhistogram_5547610_empty.json"))
+    ).get_review_histogram(5547610)
+    assert histogram.rollups == ()
+    assert histogram.start_date is not None
+
+
+def test_review_histogram_missing(fake_http):
+    assert SteamClient(fake_http({"success": 2})).get_review_histogram(1) is None
+    assert SteamClient(fake_http([])).get_review_histogram(1) is None
+
+
+def test_list_by_release_reads_every_game_newest_first(fake_http):
+    html = '<a data-ds-appid="7"></a><a data-ds-appid="8"></a>'
+    http = fake_http({"results_html": html, "total_count": 131911})
+    page = SteamClient(http).list_by_release(start=100)
+    assert (page.app_ids, page.total_count) == ([7, 8], 131911)
+    params = http.calls[0][1]
+    assert (params["sort_by"], params["start"], params["count"]) == ("Released_DESC", 100, 50)
+    assert params["category1"] == "998"
+
+
+def test_most_wishlisted(fake_http):
+    http = fake_http({"results_html": '<a data-ds-appid="4093320"></a>', "total_count": 5377})
+    page = SteamClient(http).most_wishlisted(start=200)
+    assert page.app_ids == [4093320]
+    assert http.calls[0][1]["filter"] == "popularwishlist"
+    assert "tags" not in http.calls[0][1]

@@ -14,7 +14,7 @@ export const MAX_PICKS = 10;
 export const SEARCH_DELAY_MS = 300;
 
 // Searches Steam a moment after the user stops typing, and drops answers to older searches.
-function useSearch(query: string) {
+export function useSearch(query: string) {
   const [results, setResults] = useState<GameSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

@@ -61,3 +61,56 @@ export function joinNames(names: string[]): string {
   if (names.length <= 1) return names.join("");
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
+
+// Shows a date like "Aug 15, 2026".
+export function formatLongDate(isoDate: string): string {
+  return new Date(`${isoDate.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+// Shows a month like "2027-03" as "Mar 2027".
+export function formatMonth(yearMonth: string): string {
+  return new Date(`${yearMonth}-01T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+// Shows a share from 0 to 1 as a whole percent, like "22%".
+export function formatShare(share: number | null | undefined): string {
+  return share == null ? MISSING : `${Math.round(share * 100)}%`;
+}
+
+// Short numbers for chart axes: 0, 10, 100, 1k, 10k, 1.5M.
+export function formatAxis(value: number): string {
+  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M`;
+  if (value >= 1_000) return `${Number((value / 1_000).toFixed(1))}k`;
+  return String(Math.round(value));
+}
+
+// Plain words for how long a game has been out: days under a month ("12 days"), otherwise
+// months ("3.5 months").
+export function formatAge(days: number): string {
+  if (days < 30) return `${days} ${days === 1 ? "day" : "days"}`;
+  return formatMonths(days / (365.25 / 12));
+}
+
+// Plain words for a number of months, like "3.5 months" or "1 month".
+export function formatMonths(months: number): string {
+  const rounded = Math.round(months * 10) / 10;
+  return `${rounded} ${rounded === 1 ? "month" : "months"}`;
+}
+
+// Turns a dollar amount typed in a form into cents. Empty means not given; anything that
+// isn't a price gives NaN so the form can say so.
+export function dollarsToCents(text: string): number | null {
+  const trimmed = text.trim().replace(/^\$/, "");
+  if (!trimmed) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return Number.NaN;
+  return Math.round(Number(trimmed) * 100);
+}

@@ -50,6 +50,15 @@ class Refresher:
         with self._status_lock:
             return self._status.get(slug)
 
+    def busy(self) -> bool:
+        """Checks whether any group is running or waiting to run.
+
+        Returns:
+            True if one is.
+        """
+        with self._status_lock:
+            return bool(self._status)
+
     def mark_waiting(self, slug: str) -> None:
         """Notes that a group is in line to be collected.
 

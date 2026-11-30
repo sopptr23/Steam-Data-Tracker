@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from collector.http_client import HttpClient
+from collector.http_client import HttpClient, HttpError
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,7 @@ _CURSOR = re.compile(r'name="userreviewscursor" value="([^"]*)"')
 _INNER_DIV = re.compile(r"<div[^>]*>.*?</div>", re.DOTALL)
 _BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _TAG = re.compile(r"<[^>]+>")
+_MEMBER_COUNT = re.compile(r"<memberCount>(\d+)</memberCount>")
 
 
 @dataclass(frozen=True)
@@ -233,3 +234,44 @@ def fetch_recent_reviews(
         cursor, page = parsed.next_cursor, page + 1
     logger.info("Fetched %d reviews for app %d", min(len(reviews), max_reviews), app_id)
     return list(reviews.values())[:max_reviews]
+
+
+def parse_follower_count(xml: str) -> int | None:
+    """Reads the follower count out of a game's community member list.
+
+    The page has two counts: one inside the group details (which seems to be cached) and one
+    for the member list itself. The second one matches the list's size, so that one is used.
+
+    Args:
+        xml: The member list page.
+
+    Returns:
+        The follower count, or None if the page doesn't have one.
+    """
+    counts = _MEMBER_COUNT.findall(xml)
+    return int(counts[-1]) if counts else None
+
+
+def fetch_follower_count(http: HttpClient, app_id: int) -> int | None:
+    """Gets how many Steam users follow a game.
+
+    Steam doesn't publish wishlist counts, but followers move closely with them. The page also
+    lists member account IDs; those are ignored and never stored.
+
+    Args:
+        http: The shared HttpClient.
+        app_id: Steam app ID.
+
+    Returns:
+        The follower count, or None if the game has no community page.
+
+    Raises:
+        HttpError: If the request failed for some reason other than a missing page.
+    """
+    try:
+        xml = http.get_text(f"{COMMUNITY_URL}/games/{app_id}/memberslistxml/", {"xml": 1})
+    except HttpError as exc:
+        if exc.status == 404:
+            return None
+        raise
+    return parse_follower_count(xml)

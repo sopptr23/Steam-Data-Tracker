@@ -1,6 +1,17 @@
 // Talks to the Python API. Every call goes to /api/..., which Vite passes on to the API while
 // developing. Errors come back as ApiError with the API's own message, ready to show.
-import type { GameSummary, GroupCard, GroupPage, SaveGroupRequest } from "./types";
+import type {
+  Check,
+  CheckRequest,
+  CheckRow,
+  Actuals,
+  GameSummary,
+  GroupCard,
+  GroupPage,
+  SaveGroupRequest,
+  SteamTag,
+  JobStatus,
+} from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -46,4 +57,12 @@ export const api = {
   group: (slug: string) => request<GroupPage>(groupPath(slug)),
   deleteGroup: (slug: string) => request<void>(groupPath(slug), { method: "DELETE" }),
   exportUrl: (slug: string) => `${groupPath(slug)}/export.csv`,
+  jobs: () => request<JobStatus>("/api/jobs"),
+  tags: () => request<SteamTag[]>("/api/tags"),
+  checks: () => request<CheckRow[]>("/api/checks"),
+  check: (id: number) => request<Check>(`/api/checks/${id}`),
+  startCheck: (body: CheckRequest) =>
+    request<{ check_id: number }>("/api/checks", { method: "POST", body: JSON.stringify(body) }),
+  actuals: (id: number) => request<Actuals>(`/api/checks/${id}/actuals`),
+  deleteCheck: (id: number) => request<void>(`/api/checks/${id}`, { method: "DELETE" }),
 };

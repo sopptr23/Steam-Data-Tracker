@@ -177,6 +177,47 @@ class FakeRefresher:
         return self.statuses.get(slug)
 
 
+class FakeDailyJobs:
+    """A fake DailyJobs that counts how often it was asked to start.
+
+    Attributes:
+        starts: How many times start_if_needed() was called.
+    """
+
+    def __init__(self):
+        """Sets up the fake with nothing started."""
+        self.starts = 0
+
+    def start_if_needed(self, steam, http):
+        """Counts the call instead of starting anything.
+
+        Args:
+            steam: Ignored.
+            http: Ignored.
+
+        Returns:
+            False, since nothing really starts.
+        """
+        self.starts += 1
+        return False
+
+    def running(self):
+        """Reports that nothing is running.
+
+        Returns:
+            False.
+        """
+        return False
+
+    def status(self):
+        """Reports one made-up step.
+
+        Returns:
+            A list with one status line.
+        """
+        return ["Reading followers: 3 of 10 games"]
+
+
 @pytest.fixture
 def client(monkeypatch):
     """Gives a test client whose Steam, database and background collecting are fakes.
@@ -200,6 +241,7 @@ def client(monkeypatch):
     main.app.dependency_overrides[main.get_conn] = lambda: conn
     main._tag_names = None
     monkeypatch.setattr(main, "refresher", FakeRefresher())
+    monkeypatch.setattr(main, "daily_jobs", FakeDailyJobs())
     # Groups count as already collected today unless a test says otherwise.
     monkeypatch.setattr(main.store, "group_collected_today", lambda conn, slug: True)
     yield TestClient(main.app), steam, conn
@@ -408,3 +450,207 @@ def test_database_errors_hide_the_password(client, monkeypatch):
     response = TestClient(main.app, raise_server_exceptions=False).get("/api/groups")
     assert response.status_code == 500
     assert "hunter2" not in response.text
+
+
+class FakeCheckRunner:
+    """A fake CheckRunner that writes down which checks it was asked to run.
+
+    Attributes:
+        started: (check ID, target, same_price_band) for each run() call.
+        statuses: Check ID to the status status() should report.
+    """
+
+    def __init__(self):
+        """Sets up the fake with nothing started."""
+        self.started = []
+        self.statuses = {}
+
+    def mark_waiting(self, check_id):
+        """Notes the check as waiting.
+
+        Args:
+            check_id: The check's ID.
+        """
+        self.statuses[check_id] = "Waiting"
+
+    def run(self, check_id, target, steam, tag_names, same_price_band=False, http=None):
+        """Writes down the request instead of running it.
+
+        Args:
+            check_id: The check's ID.
+            target: The game or idea.
+            steam: Ignored.
+            tag_names: Ignored.
+            same_price_band: Whether to stick to the price band.
+            http: Ignored.
+        """
+        self.started.append((check_id, target, same_price_band))
+
+    def status(self, check_id):
+        """Reports the saved status.
+
+        Args:
+            check_id: The check's ID.
+
+        Returns:
+            The status, or None.
+        """
+        return self.statuses.get(check_id)
+
+
+@pytest.fixture
+def fake_checks(monkeypatch):
+    """Replaces the checks table and the check runner with fakes.
+
+    Returns:
+        A dict holding the saved checks ("rows") and what create_check() was asked ("created").
+    """
+    saved = {"rows": {}, "created": []}
+
+    def create_check(conn, *, kind, name, app_id, inputs):
+        saved["created"].append({"kind": kind, "name": name, "app_id": app_id, "inputs": inputs})
+        return 42
+
+    monkeypatch.setattr(main.checks, "create_check", create_check)
+    monkeypatch.setattr(main.checks, "get_check", lambda conn, i: saved["rows"].get(i))
+    monkeypatch.setattr(main.checks, "delete_check", lambda conn, i: saved["rows"].pop(i, 0) != 0)
+    monkeypatch.setattr(main, "check_runner", FakeCheckRunner())
+    return saved
+
+
+def test_tags_are_sorted_by_name(client, monkeypatch):
+    http, steam, _ = client
+    monkeypatch.setattr(steam, "get_tag_names", lambda: {2: "roguelike", 1: "Card Game"})
+    assert http.get("/api/tags").json() == [
+        {"tag_id": 1, "name": "Card Game"},
+        {"tag_id": 2, "name": "roguelike"},
+    ]
+
+
+def test_start_a_concept_check(client, fake_checks, monkeypatch):
+    http, steam, _ = client
+    monkeypatch.setattr(steam, "get_tag_names", lambda: {1: "Card Game", 2: "Roguelike"})
+    body = {"tag_ids": [2, 1], "price_cents": 999, "release_month": "2027-03"}
+    response = http.post("/api/checks", json={**body, "same_price_band": True})
+
+    assert response.status_code == 201
+    assert response.json() == {"check_id": 42}
+    created = fake_checks["created"][-1]
+    assert created["kind"] == "concept"
+    assert created["name"] == "Roguelike, Card Game"  # No name typed, so the first tags.
+    assert created["inputs"]["release_month"] == "2027-03"
+    check_id, target, same_band = main.check_runner.started[-1]
+    assert (check_id, target.price_cents, same_band) == (42, 999, True)
+    assert main.check_runner.status(42) == "Waiting"
+
+
+def test_concept_tags_must_be_different(client, fake_checks):
+    http, _, _ = client
+    assert http.post("/api/checks", json={"tag_ids": [1, 1]}).status_code == 422
+
+
+def test_start_a_steam_game_check(client, fake_checks, monkeypatch):
+    http, _, _ = client
+    target = main.Target("Balatro", 1, {1: 1.0}, 1499, None)
+    monkeypatch.setattr(main.comparables, "game_target", lambda steam, app_id, today: target)
+    response = http.post("/api/checks", json={"app_id": 1})
+    assert response.status_code == 201
+    assert fake_checks["created"][-1]["kind"] == "steam_game"
+    assert fake_checks["created"][-1]["app_id"] == 1
+    assert main.check_runner.started[-1][1] is target
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},  # Neither a game nor tags.
+        {"app_id": 1, "tag_ids": [1, 2]},  # Both.
+        {"tag_ids": [1, 999]},  # Not a Steam tag.
+        {"tag_ids": [1, 2], "release_month": "2027-13"},
+    ],
+)
+def test_bad_check_requests(client, fake_checks, body):
+    http, _, _ = client
+    assert http.post("/api/checks", json=body).status_code == 422
+    assert fake_checks["created"] == []
+
+
+def test_game_that_cant_be_compared_is_422(client, fake_checks, monkeypatch):
+    http, _, _ = client
+
+    def no_tags(steam, app_id, today):
+        raise ValueError("Steam has no tag data for that game, so it can't be compared.")
+
+    monkeypatch.setattr(main.comparables, "game_target", no_tags)
+    response = http.post("/api/checks", json={"app_id": 1})
+    assert response.status_code == 422
+    assert "no tag data" in response.json()["detail"]
+
+
+def test_get_check_shows_progress_while_running(client, fake_checks):
+    http, _, _ = client
+    fake_checks["rows"][7] = {"check_id": 7, "status": "running", "error": None}
+    main.check_runner.statuses[7] = "Getting prices"
+    assert http.get("/api/checks/7").json()["progress"] == "Getting prices"
+
+
+def test_check_left_running_by_a_restart_shows_as_failed(client, fake_checks):
+    http, _, _ = client
+    fake_checks["rows"][7] = {"check_id": 7, "status": "running", "error": None}
+    check = http.get("/api/checks/7").json()
+    assert check["status"] == "failed"
+    assert "restarted" in check["error"]
+
+
+def test_get_and_delete_missing_check(client, fake_checks):
+    http, _, _ = client
+    assert http.get("/api/checks/5").status_code == 404
+    assert http.delete("/api/checks/5").status_code == 404
+    fake_checks["rows"][5] = {"check_id": 5, "status": "done"}
+    assert http.delete("/api/checks/5").status_code == 204
+
+
+def test_list_checks(client, monkeypatch):
+    http, _, _ = client
+    rows = [{"check_id": 1, "name": "Idea", "status": "done"}]
+    monkeypatch.setattr(main.checks, "list_checks", lambda conn: rows)
+    assert http.get("/api/checks").json() == rows
+
+
+def test_check_actuals(client, fake_checks, monkeypatch):
+    http, _, _ = client
+    assert http.get("/api/checks/5/actuals").status_code == 404
+    fake_checks["rows"][5] = {"check_id": 5, "app_id": None}
+    assert http.get("/api/checks/5/actuals").json() == {"launch_date": None, "actuals": []}
+    fake_checks["rows"][6] = {"check_id": 6, "app_id": 1}
+    answer = {"launch_date": "2026-08-15", "actuals": []}
+    monkeypatch.setattr(main.comparables, "actuals", lambda steam, app_id, today: answer)
+    assert http.get("/api/checks/6/actuals").json() == answer
+
+
+def test_opening_the_lists_starts_the_daily_jobs(client, fake_checks, monkeypatch):
+    http, _, _ = client
+    monkeypatch.setattr(main.dashboard, "group_cards", lambda conn: [])
+    monkeypatch.setattr(main.checks, "list_checks", lambda conn: [])
+    http.get("/api/groups")
+    http.get("/api/checks")
+    assert main.daily_jobs.starts == 2
+
+
+def test_job_status(client, monkeypatch):
+    http, _, _ = client
+    monkeypatch.setattr(main.catalog, "count", lambda conn: 1234)
+    monkeypatch.setattr(main.catalog, "is_ready", lambda conn: False)
+    assert http.get("/api/jobs").json() == {
+        "running": False,
+        "steps": ["Reading followers: 3 of 10 games"],
+        "catalog_games": 1234,
+        "catalog_ready": False,
+    }
+
+
+def test_get_check_adds_the_newest_followers(client, fake_checks, monkeypatch):
+    http, _, _ = client
+    fake_checks["rows"][7] = {"check_id": 7, "status": "done", "error": None, "app_id": 5}
+    monkeypatch.setattr(main.interest, "latest", lambda conn, app_id: {"followers": 9877})
+    assert http.get("/api/checks/7").json()["attention"] == {"followers": 9877}

@@ -123,10 +123,11 @@ export function CardHead({ title, subtitle }: { title: string; subtitle: string 
   );
 }
 
-export function BackLink() {
+// The "‹  Groups" link at the top of a page. Check pages point it at the checks list instead.
+export function BackLink({ to = "/", label = "Groups" }: { to?: string; label?: string }) {
   return (
-    <Link to="/" className="back-link">
-      {"‹  Groups"}
+    <Link to={to} className="back-link">
+      {`‹  ${label}`}
     </Link>
   );
 }

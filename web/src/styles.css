@@ -733,3 +733,168 @@ p {
     letter-spacing: -0.72px;
   }
 }
+
+/* Checks */
+.form-wide {
+  width: 100%;
+  max-width: 640px;
+}
+
+.block {
+  display: block;
+}
+
+.check-field {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-300);
+  cursor: pointer;
+}
+
+.check-field input {
+  width: 16px;
+  height: 16px;
+  margin: 4px 0 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.check-field input:focus-visible,
+.table-link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.check-field input:disabled {
+  cursor: default;
+}
+
+.table-link:hover {
+  text-decoration: underline;
+}
+
+.table-link:active {
+  color: var(--text-2);
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-100);
+  margin: 0;
+  padding-left: var(--space-600);
+}
+
+/* First-year reviews chart: dots placed by left %, so they stay round at any width. */
+.outcome-plot {
+  position: relative;
+  border-bottom: 1px solid var(--border);
+}
+
+.outcome-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+.outcome-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--text);
+}
+
+.outcome-line-label {
+  position: absolute;
+  left: var(--space-100);
+  color: var(--text);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.outcome-line-flip .outcome-line-label {
+  left: auto;
+  right: var(--space-100);
+}
+
+/* Axis labels sit centered under their tick; the first and last stay inside the card. */
+.outcome-axis,
+.pace-x {
+  position: relative;
+  height: 20px;
+  margin-top: var(--space-100);
+}
+
+.outcome-axis span,
+.pace-x span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.outcome-axis span:first-child,
+.pace-x span:first-child {
+  transform: none;
+}
+
+.outcome-axis span:last-child,
+.pace-x span:last-child {
+  transform: translateX(-100%);
+}
+
+/* Reviews so far chart */
+.pace-plot {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.pace-y {
+  position: absolute;
+  right: 0;
+  padding-left: var(--space-100);
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.pace-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-200) var(--space-300);
+}
+
+.key-solid,
+.key-dashed,
+.key-band {
+  display: inline-block;
+  width: 20px;
+  margin-left: var(--space-200);
+}
+
+.key-solid:first-child,
+.key-dashed:first-child,
+.key-band:first-child {
+  margin-left: 0;
+}
+
+.key-solid {
+  border-top: 2.5px solid var(--text);
+}
+
+.key-dashed {
+  border-top: 1.5px dashed var(--text-2);
+}
+
+.key-band {
+  height: 10px;
+  background: var(--bg-neutral);
+}
+
+.forecast-note {
+  padding-top: var(--space-200);
+}

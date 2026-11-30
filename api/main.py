@@ -14,6 +14,15 @@ Routes:
                                          aren't in yet, starts collecting them too.
   GET    /api/groups/{slug}/export.csv   The group's games as a CSV file.
   DELETE /api/groups/{slug}              Delete a group.
+  GET    /api/tags                       All Steam tag names, for picking an idea's tags.
+  GET    /api/jobs                       What the daily background jobs are doing.
+  GET    /api/checks                     Past checks, newest first.
+  POST   /api/checks                     Start a check of a Steam game or an idea. It runs in
+                                         the background (a minute or two).
+  GET    /api/checks/{id}                A check's status, current step, and result.
+  GET    /api/checks/{id}/actuals        A checked Steam game's real review totals so
+                                         far, to score its forecast against.
+  DELETE /api/checks/{id}                Delete a check.
 
 Typical usage example:
 
@@ -24,8 +33,10 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Annotated
 
 import psycopg
@@ -33,8 +44,21 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from api.checks import CheckRunner
+from api.daily_jobs import DailyJobs
 from api.refresh import Refresher
-from collector import dashboard, db, groups, similarity, store
+from collector import (
+    catalog,
+    checks,
+    comparables,
+    dashboard,
+    db,
+    groups,
+    interest,
+    similarity,
+    store,
+)
+from collector.comparables import Target
 from collector.http_client import HttpClient, HttpError
 from collector.steam import SearchHit, SteamClient, StoreItem
 
@@ -43,12 +67,30 @@ logger = logging.getLogger(__name__)
 SEARCH_LIMIT = 10
 TAG_NAMES_TTL_SECONDS = 24 * 60 * 60
 
-app = FastAPI(title="Steam Data Tracker API")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Starts today's background jobs when the API starts, if they haven't run today.
+
+    Args:
+        _: The app (not needed).
+
+    Yields:
+        Nothing; the app runs while this is paused.
+    """
+    daily_jobs.start_if_needed(get_steam(), get_http())
+    yield
+
+
+app = FastAPI(title="Steam Data Tracker API", lifespan=lifespan)
 
 _http: HttpClient | None = None
 _steam: SteamClient | None = None
 _tag_names: tuple[float, dict[int, str]] | None = None
 refresher = Refresher()  # Collects a group's numbers right after it's saved.
+check_runner = CheckRunner()  # Runs checks in the background, one at a time.
+# Collects followers, wishlist ranks and the catalog once a day, pausing for checks and groups.
+daily_jobs = DailyJobs(is_busy=lambda: check_runner.busy() or refresher.busy())
 
 
 class GameSummary(BaseModel):
@@ -74,6 +116,17 @@ class GroupRequest(BaseModel):
     excluded_tag_ids: list[int] = Field(default_factory=list)
     max_games: int = similarity.DEFAULT_MAX_GAMES
     slug: str | None = None
+
+
+class CheckBody(BaseModel):
+    """What the new-check page sends: a Steam game's app ID, or an idea's tags and price."""
+
+    app_id: int | None = Field(default=None, gt=0)
+    name: str | None = Field(default=None, max_length=80)
+    tag_ids: list[int] = Field(default_factory=list, max_length=comparables.MAX_CONCEPT_TAGS)
+    price_cents: int | None = Field(default=None, ge=0, le=100_000)
+    release_month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    same_price_band: bool = False
 
 
 def get_http() -> HttpClient:
@@ -211,16 +264,37 @@ def summarize(
 
 
 @app.get("/api/groups")
-def list_groups(conn: Conn) -> list[dict[str, object]]:
-    """Gets the cards for the groups page.
+def list_groups(conn: Conn, steam: Steam) -> list[dict[str, object]]:
+    """Gets the cards for the groups page, and starts today's jobs if it's a new day.
+
+    Args:
+        conn: Database connection.
+        steam: The Steam client.
+
+    Returns:
+        One card per group.
+    """
+    daily_jobs.start_if_needed(steam, get_http())
+    return [asdict(card) for card in dashboard.group_cards(conn)]
+
+
+@app.get("/api/jobs")
+def job_status(conn: Conn) -> dict[str, object]:
+    """Says what the daily background jobs are doing, for the line on the home page.
 
     Args:
         conn: Database connection.
 
     Returns:
-        One card per group.
+        {"running", "steps" (one status line per running job), "catalog_games",
+        "catalog_ready"}.
     """
-    return [asdict(card) for card in dashboard.group_cards(conn)]
+    return {
+        "running": daily_jobs.running(),
+        "steps": daily_jobs.status(),
+        "catalog_games": catalog.count(conn),
+        "catalog_ready": catalog.is_ready(conn),
+    }
 
 
 @app.get("/api/search")
@@ -441,3 +515,188 @@ def delete_group(slug: str, conn: Conn) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No group with that name.")
     with conn.transaction():
         groups.delete_group(conn, row[0])
+
+
+@app.get("/api/tags")
+def list_tags(steam: Steam) -> list[dict[str, object]]:
+    """Gets every Steam tag, for picking an idea's tags.
+
+    Args:
+        steam: The Steam client.
+
+    Returns:
+        {"tag_id", "name"} for each tag, sorted by name.
+    """
+    names = tag_names(steam)
+    return [
+        {"tag_id": tag, "name": name}
+        for tag, name in sorted(names.items(), key=lambda pair: pair[1].lower())
+    ]
+
+
+def _concept_name(body: CheckBody, names: Mapping[int, str]) -> str:
+    """Picks the name for an idea: the one typed in, or its first three tags.
+
+    Args:
+        body: The request.
+        names: Tag ID to name.
+
+    Returns:
+        The name.
+    """
+    typed = (body.name or "").strip()
+    return typed or ", ".join(names[tag] for tag in body.tag_ids[:3])
+
+
+def _check_target(body: CheckBody, steam: SteamClient, names: Mapping[int, str]) -> Target:
+    """Works out what a check compares: a Steam game, or an idea from its tags and price.
+
+    Args:
+        body: The request.
+        steam: The Steam client.
+        names: Tag ID to name.
+
+    Returns:
+        The target.
+
+    Raises:
+        HTTPException: 422 if the request asks for both or neither, has unknown tags, or the
+            game can't be compared.
+    """
+    if (body.app_id is None) == (not body.tag_ids):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick a Steam game or some tags, not both."
+        )
+    try:
+        if body.app_id is not None:
+            return comparables.game_target(steam, body.app_id, datetime.now(UTC).date())
+        if any(tag not in names for tag in body.tag_ids):
+            raise ValueError("Some of those tags aren't Steam tags.")
+        return comparables.concept_target(
+            _concept_name(body, names), body.tag_ids, body.price_cents
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+
+@app.post("/api/checks", status_code=status.HTTP_201_CREATED)
+def start_check(
+    body: CheckBody, conn: Conn, steam: Steam, background: BackgroundTasks
+) -> dict[str, int]:
+    """Starts a check: saves it as running and runs it in the background.
+
+    Args:
+        body: A Steam game's app ID, or an idea's tags (2 to 10) and price.
+        conn: Database connection.
+        steam: The Steam client.
+        background: Where to queue the check, which runs after the answer is sent.
+
+    Returns:
+        {"check_id": ...} for the new check.
+
+    Raises:
+        HTTPException: 422 if the request can't be checked.
+    """
+    names = tag_names(steam)
+    target = _check_target(body, steam, names)
+    check_id = checks.create_check(
+        conn,
+        kind="steam_game" if target.app_id is not None else "concept",
+        name=target.name,
+        app_id=target.app_id,
+        inputs=body.model_dump(exclude_none=True),
+    )
+    check_runner.mark_waiting(check_id)
+    background.add_task(
+        check_runner.run,
+        check_id,
+        target,
+        steam,
+        names,
+        same_price_band=body.same_price_band,
+        http=get_http(),
+    )
+    return {"check_id": check_id}
+
+
+@app.get("/api/checks")
+def list_checks(conn: Conn, steam: Steam) -> list[dict[str, object]]:
+    """Gets past checks, newest first, and starts today's jobs if it's a new day.
+
+    Args:
+        conn: Database connection.
+        steam: The Steam client.
+
+    Returns:
+        One row per check, with the headline numbers once it's done.
+    """
+    daily_jobs.start_if_needed(steam, get_http())
+    return checks.list_checks(conn)
+
+
+@app.get("/api/checks/{check_id}")
+def get_check(check_id: int, conn: Conn) -> dict[str, object]:
+    """Gets a check's status, current step, and result.
+
+    Args:
+        check_id: The check's ID.
+        conn: Database connection.
+
+    Returns:
+        The check, plus "progress": the current step while it runs, or None.
+
+    Raises:
+        HTTPException: 404 if there's no such check.
+    """
+    # Read the step before the row. The runner saves the row before clearing the step, so a
+    # check that's still "running" with no step really did stop (the app was restarted).
+    progress = check_runner.status(check_id)
+    check = checks.get_check(conn, check_id)
+    if check is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No check with that ID.")
+    if check["status"] == checks.RUNNING and progress is None:
+        check["status"] = checks.FAILED
+        check["error"] = "It stopped before finishing, probably because the app was restarted."
+    check["progress"] = progress
+    # The newest followers and wishlist rank, which keep changing after the check ran.
+    app_id = check.get("app_id")
+    check["attention"] = interest.latest(conn, int(app_id)) if app_id else None
+    return check
+
+
+@app.get("/api/checks/{check_id}/actuals")
+def check_actuals(check_id: int, conn: Conn, steam: Steam) -> dict[str, object]:
+    """Gets a checked Steam game's real review totals, to score the check's forecast against.
+
+    Args:
+        check_id: The check's ID.
+        conn: Database connection.
+        steam: The Steam client.
+
+    Returns:
+        {"launch_date", "actuals"} from comparables.actuals(). Ideas have no actuals.
+
+    Raises:
+        HTTPException: 404 if there's no such check.
+    """
+    check = checks.get_check(conn, check_id)
+    if check is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No check with that ID.")
+    if check["app_id"] is None:
+        return {"launch_date": None, "actuals": []}
+    return comparables.actuals(steam, int(check["app_id"]), datetime.now(UTC).date())
+
+
+@app.delete("/api/checks/{check_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_check(check_id: int, conn: Conn) -> None:
+    """Deletes a check.
+
+    Args:
+        check_id: The check's ID.
+        conn: Database connection.
+
+    Raises:
+        HTTPException: 404 if there's no such check.
+    """
+    if not checks.delete_check(conn, check_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No check with that ID.")

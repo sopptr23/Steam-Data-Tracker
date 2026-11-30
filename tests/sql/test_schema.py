@@ -4,10 +4,12 @@ Never point TEST_DATABASE_URL at the real database. These tests are skipped if i
 """
 
 import os
+from datetime import date
 
 import pytest
 
-from collector import migrate
+from collector import checks, migrate, outcomes
+from collector.outcomes import Outcome
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -111,3 +113,52 @@ def test_discount_must_be_0_to_100(cur):
             "INSERT INTO game_snapshots (app_id, snapshot_date, discount_pct) VALUES (%s, %s, %s)",
             (999_000_003, "2026-11-28", 101),
         )
+
+
+def test_launch_outcomes_round_trip(cur):
+    first = Outcome(date(2024, 3, 5), tuple(range(1, 13)))
+    outcomes.save_outcome(cur, 999_000_010, first)
+    outcomes.save_outcome(cur, 999_000_010, Outcome(date(2024, 3, 5), (7,) * 12))  # Replaces.
+    assert outcomes.load_outcomes(cur, [999_000_010, 999_000_011]) == {
+        999_000_010: Outcome(date(2024, 3, 5), (7,) * 12)
+    }
+
+
+def test_launch_outcomes_need_12_months(cur):
+    with pytest.raises(migrate.psycopg.errors.CheckViolation):
+        cur.execute(
+            "INSERT INTO launch_outcomes (app_id, launch_date, reviews_by_month) "
+            "VALUES (%s, %s, %s)",
+            (999_000_012, "2024-01-01", [1, 2, 3]),
+        )
+
+
+def test_checks_lifecycle(cur):
+    check_id = checks.create_check(
+        cur, kind="concept", name="Idea", app_id=None, inputs={"tag_ids": [1, 2]}
+    )
+    assert checks.get_check(cur, check_id)["status"] == "running"
+    result = {"summary": {"median": 120.0, "count": 40, "share_over": [[100, 0.5], [1000, 0.25]]}}
+    checks.finish_check(cur, check_id, result)
+
+    check = checks.get_check(cur, check_id)
+    assert (check["status"], check["result"], check["inputs"]) == (
+        "done",
+        result,
+        {"tag_ids": [1, 2]},
+    )
+    listed = next(c for c in checks.list_checks(cur) if c["check_id"] == check_id)
+    assert (listed["median"], listed["count"], listed["share_over_1000"]) == (120.0, 40, 0.25)
+
+    checks.fail_check(cur, check_id, "Steam didn't answer")
+    assert checks.get_check(cur, check_id)["error"] == "Steam didn't answer"
+    assert checks.delete_check(cur, check_id) is True
+    assert checks.get_check(cur, check_id) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "app_id"), [("steam_game", None), ("concept", 5), ("other", None)]
+)
+def test_check_kind_matches_app_id(cur, kind, app_id):
+    with pytest.raises(migrate.psycopg.errors.CheckViolation):
+        checks.create_check(cur, kind=kind, name="x", app_id=app_id, inputs={})
