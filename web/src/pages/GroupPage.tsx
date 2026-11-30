@@ -1,4 +1,5 @@
 // A group's page with all its numbers (Figma: B3 · Group page).
+import { useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "../api";
 import { GamesTable } from "../components/GamesTable";
@@ -10,6 +11,33 @@ import type { GroupPage as GroupPageData, Mover, Phrase } from "../types";
 import { useLoad, usePageTitle } from "../useLoad";
 
 const WAITING = "Shows up after the daily collector runs";
+export const POLL_MS = 10_000;
+
+// Plain words for each collecting step, for the banner.
+const STEP_NAMES: Record<string, string> = {
+  ratings: "ratings and tags",
+  prices: "prices",
+  players: "player counts",
+  steamspy: "peak players and owners",
+  details: "store details",
+};
+
+// The banner shown while the app collects this group's numbers in the background.
+export function RefreshBanner({ status }: { status: string }) {
+  let text = "Getting today's numbers for these games. This page updates by itself in a few minutes.";
+  if (status === "reviews") {
+    text =
+      "The numbers are in. Now reading recent reviews for what players like and don't like. " +
+      "This can take about 20 minutes, and the page updates by itself.";
+  } else if (STEP_NAMES[status]) {
+    text = `Getting today's numbers for these games (now: ${STEP_NAMES[status]}). This page updates by itself.`;
+  }
+  return (
+    <p className="notice" role="status">
+      {text}
+    </p>
+  );
+}
 
 function Stats({ page }: { page: GroupPageData }) {
   const s = page.stats;
@@ -99,6 +127,7 @@ function GroupDetails({ page }: { page: GroupPageData }) {
           </ButtonLink>
         </div>
       </div>
+      {page.refreshing && <RefreshBanner status={page.refreshing} />}
       <Stats page={page} />
       <Card gap={400}>
         <div className="label-row">
@@ -133,13 +162,20 @@ function GroupDetails({ page }: { page: GroupPageData }) {
 
 export function GroupPage() {
   const { slug = "" } = useParams();
-  const { data, error, loading } = useLoad(() => api.group(slug), slug);
+  const { data, error, loading, reload } = useLoad(() => api.group(slug), slug);
   usePageTitle(data?.name ?? "Group");
+  // While the group is being collected, check back every few seconds so new numbers show up.
+  const refreshing = data?.refreshing;
+  useEffect(() => {
+    if (!refreshing) return;
+    const timer = setInterval(reload, POLL_MS);
+    return () => clearInterval(timer);
+  }, [refreshing, reload]);
   return (
     <main className="page">
       <div className="content">
-        {loading && <p className="small muted">Loading...</p>}
-        {error && (
+        {loading && !data && <p className="small muted">Loading...</p>}
+        {error && !data && (
           <>
             <BackLink />
             <ErrorBox message={`Couldn't load this group: ${error}`} />

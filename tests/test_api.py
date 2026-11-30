@@ -134,9 +134,52 @@ def item(app_id, name, item_type=0, pct=90, count=1000):
     )
 
 
+class FakeRefresher:
+    """A fake Refresher that writes down which groups it was asked to collect.
+
+    Attributes:
+        started: Slugs passed to refresh(), in order.
+        statuses: Slug to the status status() should report.
+    """
+
+    def __init__(self):
+        """Sets up the fake with nothing started."""
+        self.started = []
+        self.statuses = {}
+
+    def mark_waiting(self, slug):
+        """Notes the group as waiting.
+
+        Args:
+            slug: The group's key.
+        """
+        self.statuses[slug] = "waiting"
+
+    def refresh(self, slug, steam, http):
+        """Writes down the request instead of collecting.
+
+        Args:
+            slug: The group's key.
+            steam: Ignored.
+            http: Ignored.
+        """
+        self.started.append(slug)
+
+    def status(self, slug):
+        """Reports the saved status.
+
+        Args:
+            slug: The group's key.
+
+        Returns:
+            The status, or None.
+        """
+        return self.statuses.get(slug)
+
+
 @pytest.fixture
-def client():
-    """Gives a test client whose Steam and database are fakes.
+def client(monkeypatch):
+    """Gives a test client whose Steam, database and background collecting are fakes.
 
     Yields:
         A (client, fake steam, fake connection) tuple.
@@ -156,6 +199,7 @@ def client():
     main.app.dependency_overrides[main.get_steam] = lambda: steam
     main.app.dependency_overrides[main.get_conn] = lambda: conn
     main._tag_names = None
+    monkeypatch.setattr(main, "refresher", FakeRefresher())
     yield TestClient(main.app), steam, conn
     main.app.dependency_overrides.clear()
 
@@ -237,6 +281,7 @@ def test_create_group(client, fake_matching):
     assert fake_matching["saved"] == ("cozy_farming", "Cozy Farming")
     assert fake_matching["settings"].seed_app_ids == (1, 3)
     assert conn.saved
+    assert main.refresher.started == ["cozy_farming"]  # Collecting starts right after saving.
 
 
 def test_create_group_rejects_a_taken_name(client, fake_matching):
@@ -253,6 +298,7 @@ def test_edit_group_keeps_its_slug(client, fake_matching):
     )
     assert response.json() == {"slug": "decks"}
     assert fake_matching["saved"] == ("decks", "New Name")
+    assert main.refresher.started == ["decks"]
 
 
 def test_edit_missing_group_is_404(client, fake_matching):
@@ -296,6 +342,9 @@ def test_group_page_and_export(client, monkeypatch):
     monkeypatch.setattr(dashboard, "group_page", lambda conn, slug: _page())
     page = http.get("/api/groups/decks").json()
     assert page["name"] == "Decks"
+    assert page["refreshing"] is None
+    main.refresher.statuses["decks"] = "players"
+    assert http.get("/api/groups/decks").json()["refreshing"] == "players"
     assert page["games"][0]["name"] == "Balatro"
 
     export = http.get("/api/groups/decks/export.csv")

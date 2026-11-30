@@ -29,6 +29,7 @@ API_URL = "https://api.steampowered.com"
 COUNTRY = "US"
 LANGUAGE = "english"
 STORE_ITEMS_BATCH = 50  # How many app IDs we ask GetItems about at once.
+PRICE_BATCH = 100  # How many app IDs we ask the store for prices about at once.
 TAGS_PER_GAME = 20  # Steam gives back at most 20 tags per game.
 TAG_SEARCH_GAMES_ONLY = "998"  # Store search category for full games, so no DLC or soundtracks.
 GAME_ITEM_TYPE = 0  # GetItems type for full games. Soundtracks are 11, DLC is 4, mods are 2.
@@ -321,6 +322,33 @@ class SteamClient:
             if item.get("type") == "app"
         ]
         return hits[:limit]
+
+    def get_prices(self, app_ids: Iterable[int]) -> dict[int, Price | None]:
+        """Gets current prices for a bunch of apps, many per request.
+
+        Args:
+            app_ids: Steam app IDs. If one shows up twice, it's only fetched once.
+
+        Returns:
+            A dict of app ID to Price. Free games (and games with no price) map to None. Apps
+            the store doesn't know are left out.
+
+        Raises:
+            HttpError: If a request failed.
+        """
+        prices: dict[int, Price | None] = {}
+        for batch in _batches(list(dict.fromkeys(app_ids)), PRICE_BATCH):
+            data = self._http.get_json(
+                f"{STORE_URL}/api/appdetails",
+                {"appids": ",".join(map(str, batch)), "cc": COUNTRY, "filters": "price_overview"},
+            )
+            for app_id in batch:
+                entry = (data or {}).get(str(app_id)) or {}
+                if entry.get("success"):
+                    # Free games come back with an empty list instead of a price.
+                    raw = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+                    prices[app_id] = _price_from_overview(raw.get("price_overview"))
+        return prices
 
     def get_app_details(self, app_id: int) -> AppDetails | None:
         """Gets the store page details for one app, like its type, genres, release date and price.

@@ -14,6 +14,7 @@ Typical usage example:
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -136,6 +137,7 @@ class HttpClient:
         self._sleep = sleep
         self._clock = clock
         self._last_request: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     def get_json(self, url: str, params: Params | None = None) -> Any:  # noqa: ANN401 - JSON
         """Sends a GET request and reads the response as JSON.
@@ -174,16 +176,21 @@ class HttpClient:
     def _wait_turn(self, host: str) -> None:
         """Waits until enough time has passed since the last request to this site.
 
+        The app can send requests from more than one thread at once (a page search while a new
+        group's numbers are being collected), so each request books its time slot under a lock
+        and then waits for it outside the lock.
+
         Args:
             host: The site we're about to send a request to.
         """
         interval = self._min_intervals.get(host, self._default_interval)
-        last = self._last_request.get(host)
-        if last is not None:
-            remaining = interval - (self._clock() - last)
-            if remaining > 0:
-                self._sleep(remaining)
-        self._last_request[host] = self._clock()
+        with self._lock:
+            now = self._clock()
+            last = self._last_request.get(host)
+            slot = now if last is None else max(now, last + interval)
+            self._last_request[host] = slot
+        if slot > now:
+            self._sleep(slot - now)
 
     def _attempt(self, url: str, params: Params | None) -> tuple[requests.Response | None, str]:
         """Sends one request, after waiting our turn for that site.

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App";
 import type { GameSummary, GroupPage } from "../types";
+import { POLL_MS, RefreshBanner } from "./GroupPage";
 
 // A fake API: maps "METHOD path" to a JSON answer, and remembers every request.
 function fakeApi(routes: Record<string, unknown>) {
@@ -120,6 +121,7 @@ const page: GroupPage = {
   movers: [],
   top_tags: ["Card Game", "Roguelike"],
   games: [],
+  refreshing: null,
 };
 
 describe("Group page", () => {
@@ -133,6 +135,40 @@ describe("Group page", () => {
     expect(screen.getByText(/No daily numbers yet/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Export CSV" }).getAttribute("href")).toBe("/api/groups/decks/export.csv");
     expect(screen.getByRole("link", { name: "Edit group" }).getAttribute("href")).toBe("/groups/decks/edit");
+    expect(screen.queryByRole("status")).toBeNull(); // No banner when nothing is being collected.
+  });
+
+  it("shows a banner while collecting and checks back until it's done", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let answer: GroupPage = { ...page, refreshing: "players" };
+      const calls = fakeApi({});
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          calls.push({ method: "GET", url });
+          return new Response(JSON.stringify(answer), { status: 200 });
+        }),
+      );
+      renderAt("/groups/decks");
+      expect((await screen.findByRole("status")).textContent).toContain("now: player counts");
+
+      answer = { ...page, refreshing: null, stats: { ...page.stats, avg_rating_pct: 91 } };
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+      expect(await screen.findByText("91%")).toBeTruthy();
+      expect(screen.queryByRole("status")).toBeNull();
+
+      const before = calls.length;
+      await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+      expect(calls.length).toBe(before); // Stops checking once collecting is done.
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when reviews are being read", () => {
+    render(<RefreshBanner status="reviews" />);
+    expect(screen.getByRole("status").textContent).toContain("reading recent reviews");
   });
 
   it("edit page loads the group's name and picks", async () => {

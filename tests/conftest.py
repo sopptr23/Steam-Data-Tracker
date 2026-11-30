@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import requests
 
+from collector import db
+
 FIXTURES = Path(__file__).parent / "fixtures" / "steam"
 
 
@@ -40,6 +42,28 @@ def _no_network(monkeypatch):
         raise AssertionError("Tests must not make live HTTP calls; use tests/fixtures/steam/")
 
     monkeypatch.setattr(requests.Session, "request", blocked)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_database(monkeypatch):
+    """Makes any test that tries to use the real database (from .env) fail.
+
+    Tests that need a database URL set their own fake one. Database tests in tests/sql/ use
+    TEST_DATABASE_URL directly, so they aren't affected.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture, used to swap out db.database_url().
+    """
+
+    def blocked():
+        """Fails no matter what.
+
+        Raises:
+            AssertionError: Always.
+        """
+        raise AssertionError("Tests must not use the real database from .env")
+
+    monkeypatch.setattr(db, "database_url", blocked)
 
 
 def load_json(name):

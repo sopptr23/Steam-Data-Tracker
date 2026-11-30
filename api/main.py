@@ -9,6 +9,7 @@ Routes:
   GET    /api/search?q=...               Search Steam for games by name (full games only).
   GET    /api/games?ids=1,2,3            Rating and review count for specific games.
   POST   /api/groups                     Make a group, or update one (takes about 30 seconds).
+                                         Then collects its numbers in the background.
   GET    /api/groups/{slug}              Everything on a group's page.
   GET    /api/groups/{slug}/export.csv   The group's games as a CSV file.
   DELETE /api/groups/{slug}              Delete a group.
@@ -27,10 +28,11 @@ from dataclasses import asdict
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from api.refresh import Refresher
 from collector import dashboard, db, groups, similarity
 from collector.http_client import HttpClient, HttpError
 from collector.steam import SearchHit, SteamClient, StoreItem
@@ -42,8 +44,10 @@ TAG_NAMES_TTL_SECONDS = 24 * 60 * 60
 
 app = FastAPI(title="Steam Data Tracker API")
 
+_http: HttpClient | None = None
 _steam: SteamClient | None = None
 _tag_names: tuple[float, dict[int, str]] | None = None
+refresher = Refresher()  # Collects a group's numbers right after it's saved.
 
 
 class GameSummary(BaseModel):
@@ -71,15 +75,29 @@ class GroupRequest(BaseModel):
     slug: str | None = None
 
 
+def get_http() -> HttpClient:
+    """Gets the one HTTP client the whole API shares.
+
+    Sharing it means Steam's rate limits hold across page requests and background collecting.
+
+    Returns:
+        The HTTP client.
+    """
+    global _http  # noqa: PLW0603 - one shared client for the whole process
+    if _http is None:
+        _http = HttpClient()
+    return _http
+
+
 def get_steam() -> SteamClient:
-    """Gets the one Steam client the whole API shares, so rate limits are shared too.
+    """Gets the one Steam client the whole API shares, built on the shared HTTP client.
 
     Returns:
         The Steam client.
     """
     global _steam  # noqa: PLW0603 - one shared client for the whole process
     if _steam is None:
-        _steam = SteamClient(HttpClient())
+        _steam = SteamClient(get_http())
     return _steam
 
 
@@ -287,13 +305,19 @@ def _pick_slug(conn: psycopg.Connection, body: GroupRequest) -> str:
 
 
 @app.post("/api/groups", status_code=status.HTTP_201_CREATED)
-def save_group(body: GroupRequest, conn: Conn, steam: Steam) -> dict[str, str]:
+def save_group(
+    body: GroupRequest, conn: Conn, steam: Steam, background: BackgroundTasks
+) -> dict[str, str]:
     """Makes a group (or updates one), finding the most similar games first.
+
+    After answering, it collects the group's numbers in the background, so the group's page
+    fills in by itself.
 
     Args:
         body: The group's name, seeds, and options. Include ``slug`` to update a group.
         conn: Database connection.
         steam: The Steam client.
+        background: Where to queue the collecting that runs after the answer is sent.
 
     Returns:
         {"slug": ...} for the saved group.
@@ -316,6 +340,8 @@ def save_group(body: GroupRequest, conn: Conn, steam: Steam) -> dict[str, str]:
     with conn.transaction():
         groups.save_group(conn, slug=slug, name=body.name.strip(), preview=preview, tag_names=names)
     logger.info("Saved group %s with %d games", slug, len(preview.matches))
+    refresher.mark_waiting(slug)
+    background.add_task(refresher.refresh, slug, steam, get_http())
     return {"slug": slug}
 
 
@@ -347,9 +373,12 @@ def group_page(slug: str, conn: Conn) -> dict[str, object]:
         conn: Database connection.
 
     Returns:
-        The page data.
+        The page data, plus "refreshing": what the background collecting is doing for this
+        group right now ("waiting", a step name like "players" or "reviews"), or None.
     """
-    return _page_or_404(conn, slug).to_dict()
+    page = _page_or_404(conn, slug).to_dict()
+    page["refreshing"] = refresher.status(slug)
+    return page
 
 
 @app.get("/api/groups/{slug}/export.csv")

@@ -241,3 +241,14 @@ def test_logs_never_include_query_parameters(caplog):
 
 def test_describe_drops_query_string():
     assert describe("https://a.test/p/q?key=s3cret&x=1") == "a.test/p/q"
+
+
+def test_requests_at_the_same_moment_get_their_own_time_slots():
+    # Sleeping doesn't move the clock here, like two threads asking at the same moment.
+    sleeps = []
+    client = HttpClient(
+        FakeSession(), min_intervals={"a.test": 2.0}, sleep=sleeps.append, clock=lambda: 0.0
+    )
+    for _ in range(3):
+        client._wait_turn("a.test")
+    assert sleeps == [2.0, 4.0]

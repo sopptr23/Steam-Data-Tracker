@@ -80,6 +80,9 @@ export interface GroupPage {
   movers: Mover[];
   top_tags: string[];
   games: GameRow[];
+  // What the background collecting is doing for this group right now: "waiting", a step name
+  // ("ratings", "prices", "players", "steamspy", "details", "reviews"), or null when idle.
+  refreshing: string | null;
 }
 
 export interface SaveGroupRequest {

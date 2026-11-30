@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 import psycopg
 
+from collector import store
 from collector.similarity import GroupPreview, GroupSettings, Match
 
 _NOT_SLUG_CHARS = re.compile(r"[^a-z0-9]+")
@@ -153,22 +154,6 @@ def list_groups(conn: psycopg.Connection) -> list[Group]:
     ]
 
 
-def _upsert_tags(cur: psycopg.Cursor, matches: list[Match], tag_names: Mapping[int, str]) -> None:
-    """Makes sure every tag used by the group's games is in the tags table.
-
-    Args:
-        cur: An open cursor.
-        matches: The group's games.
-        tag_names: Tag ID to name. Tags missing from it get a placeholder name.
-    """
-    tag_ids = sorted({tag for match in matches for tag in match.tag_weights})
-    cur.executemany(
-        "INSERT INTO tags (tag_id, name) VALUES (%s, %s) "
-        "ON CONFLICT (tag_id) DO UPDATE SET name = EXCLUDED.name, updated_at = now()",
-        [(tag, tag_names.get(tag, f"Tag {tag}")) for tag in tag_ids],
-    )
-
-
 def _upsert_games(cur: psycopg.Cursor, matches: list[Match]) -> None:
     """Makes sure every game in the group has a row in the games table.
 
@@ -182,25 +167,6 @@ def _upsert_games(cur: psycopg.Cursor, matches: list[Match]) -> None:
         "INSERT INTO games (app_id, name) VALUES (%s, %s) "
         "ON CONFLICT (app_id) DO UPDATE SET name = EXCLUDED.name",
         [(match.app_id, match.name) for match in matches],
-    )
-
-
-def _replace_game_tags(cur: psycopg.Cursor, matches: list[Match]) -> None:
-    """Swaps in the current top tags for each of the group's games.
-
-    Args:
-        cur: An open cursor.
-        matches: The group's games. Their tag weights are already sorted strongest first.
-    """
-    app_ids = [match.app_id for match in matches]
-    cur.execute("DELETE FROM game_tags WHERE app_id = ANY(%s)", (app_ids,))
-    cur.executemany(
-        "INSERT INTO game_tags (app_id, tag_id, weight, tag_rank) VALUES (%s, %s, %s, %s)",
-        [
-            (match.app_id, tag, weight, rank)
-            for match in matches
-            for rank, (tag, weight) in enumerate(match.tag_weights.items(), start=1)
-        ],
     )
 
 
@@ -266,9 +232,8 @@ def save_group(
             ),
         )
         segment_id = cur.fetchone()[0]
-        _upsert_tags(cur, preview.matches, tag_names)
         _upsert_games(cur, preview.matches)
-        _replace_game_tags(cur, preview.matches)
+        store.replace_game_tags(cur, {m.app_id: m.tag_weights for m in preview.matches}, tag_names)
         _replace_members(cur, segment_id, preview.matches)
         _upsert_review_snapshots(cur, preview.matches)
     return segment_id

@@ -110,6 +110,25 @@ def test_get_store_items_tags_reviews_and_release(fake_http, fixture_json):
     assert request["data_request"]["include_tag_count"] == 20
 
 
+def test_get_prices_in_one_batch(fake_http, fixture_json):
+    http = fake_http(fixture_json("appdetails_prices.json"))
+    prices = SteamClient(http).get_prices([SLAY_THE_SPIRE, BALATRO, 570, 2868840, 999999999])
+
+    assert prices[SLAY_THE_SPIRE] == Price(2499, 2499, 0, "USD")
+    assert prices[BALATRO].final_cents == 1499
+    assert prices[570] is None  # Free game.
+    assert 999999999 not in prices  # Unknown app.
+    assert len(http.calls) == 1
+    assert http.calls[0][1]["filters"] == "price_overview"
+    assert http.calls[0][1]["appids"] == "646570,2379780,570,2868840,999999999"
+
+
+def test_get_prices_batches_by_100(fake_http):
+    http = fake_http({}, {}, {})
+    SteamClient(http).get_prices(range(1, 251))
+    assert [len(params["appids"].split(",")) for _, params in http.calls] == [100, 100, 50]
+
+
 def test_get_store_items_knows_games_from_soundtracks(fake_http, fixture_json):
     items = SteamClient(fake_http(fixture_json("getitems_646570_2379780.json"))).get_store_items(
         [SLAY_THE_SPIRE]

@@ -1,4 +1,4 @@
-"""Gets owner estimates, playtime, and exact review counts from SteamSpy.
+"""Gets yesterday's peak players, owner estimates, playtime, and review counts from SteamSpy.
 
 SteamSpy isn't run by Steam. Its numbers are estimates and update about once a day. It only
 allows 1 request per second, and the shared HttpClient makes sure we stick to that.
@@ -31,6 +31,7 @@ class SteamSpyApp:
 
     Attributes:
         app_id: Steam app ID.
+        peak_players: Most players at once yesterday (SteamSpy's "ccu").
         owners_low: Low end of the estimated number of owners.
         owners_high: High end of the estimated number of owners.
         playtime_avg_minutes: Average total playtime per owner, in minutes.
@@ -40,6 +41,7 @@ class SteamSpyApp:
     """
 
     app_id: int
+    peak_players: int | None
     owners_low: int | None
     owners_high: int | None
     playtime_avg_minutes: int | None
@@ -98,6 +100,7 @@ def get_app(http: HttpClient, app_id: int) -> SteamSpyApp | None:
     owners_low, owners_high = parse_owners(str(data.get("owners", "")))
     return SteamSpyApp(
         app_id=app_id,
+        peak_players=_int_or_none(data.get("ccu")),
         owners_low=owners_low,
         owners_high=owners_high,
         playtime_avg_minutes=_int_or_none(data.get("average_forever")),

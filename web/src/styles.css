@@ -559,3 +559,13 @@ p {
     grid-template-columns: 1fr;
   }
 }
+
+/* Banner shown while a group's numbers are being collected in the background */
+.notice {
+  padding: var(--space-300) var(--space-400);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-200);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 14px;
+}

@@ -9,6 +9,7 @@ def test_get_app(fake_http, fixture_json):
     http = fake_http(fixture_json("steamspy_646570.json"))
     app = steamspy.get_app(http, 646570)
 
+    assert app.peak_players == 8820
     assert app.owners_low == 5_000_000
     assert app.owners_high == 10_000_000
     assert app.playtime_avg_minutes == 5513
