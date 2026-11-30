@@ -661,6 +661,7 @@ def get_check(check_id: int, conn: Conn) -> dict[str, object]:
     # The newest followers and wishlist rank, which keep changing after the check ran.
     app_id = check.get("app_id")
     check["attention"] = interest.latest(conn, int(app_id)) if app_id else None
+    check["estimates"] = interest.estimates(conn, int(app_id), check["attention"]) if app_id else []
     return check
 
 

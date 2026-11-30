@@ -31,5 +31,5 @@ export function hypeNote(a: Attention | null, launched: boolean): string | null 
   if (launched || !a || a.wishlist_rank == null || a.wishlist_out_of == null) return null;
   const top = topPercent(a.wishlist_rank, a.wishlist_out_of);
   if (top > HYPE_TOP_PERCENT) return null;
-  return `This game is in the top ${top}% of Steam's most-wishlisted list. The numbers below come from typical games with the same tags, and most of those got little attention, so they likely undersell it. Followers and wishlist rank aren't part of the forecast yet: that needs a few months of recorded upcoming games launching first.`;
+  return `This game is in the top ${top}% of Steam's most-wishlisted list. The forecast and stats below come from typical games with the same tags, and most of those got little attention, so they likely undersell it. The launch week estimate from followers and wishlist rank is the better guide for now.`;
 }

@@ -654,3 +654,5 @@ def test_get_check_adds_the_newest_followers(client, fake_checks, monkeypatch):
     fake_checks["rows"][7] = {"check_id": 7, "status": "done", "error": None, "app_id": 5}
     monkeypatch.setattr(main.interest, "latest", lambda conn, app_id: {"followers": 9877})
     assert http.get("/api/checks/7").json()["attention"] == {"followers": 9877}
+    estimates = http.get("/api/checks/7").json()["estimates"]
+    assert [(e["basis"], e["mid"]) for e in estimates] == [("followers", 219)]  # 9,877 followers.

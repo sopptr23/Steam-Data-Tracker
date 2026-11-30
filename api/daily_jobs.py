@@ -144,7 +144,11 @@ class DailyJobs:
         try:
             url = db.database_url()
             self._wishlist(url, steam, today)
-            community = threading.Thread(target=self._followers, args=(url, http, today))
+            # Daemon, like the main jobs thread, so stopping or reloading the app never waits
+            # hours for the follower reads to finish. Progress is saved per game anyway.
+            community = threading.Thread(
+                target=self._followers, args=(url, http, today), name="followers", daemon=True
+            )
             community.start()
             self._catalog(url, steam, today)
             community.join()
@@ -211,7 +215,7 @@ class DailyJobs:
                 if jobs.ran_today(conn, FOLLOWERS_JOB, today):
                     return
                 targets = interest.follower_targets(conn, today)
-                interest.collect_followers(
+                _, finished = interest.collect_followers(
                     http,
                     conn,
                     targets,
@@ -219,7 +223,13 @@ class DailyJobs:
                     keep_going=self._keep_going,
                     on_progress=lambda line: self._set(FOLLOWERS_JOB, line),
                 )
-                jobs.mark_ran(conn, FOLLOWERS_JOB, today)
+                # Only done for the day once the whole list was read; otherwise the next try (in
+                # RETRY_AFTER_SECONDS) picks up the games that don't have today's count yet.
+                if finished:
+                    jobs.mark_ran(conn, FOLLOWERS_JOB, today)
+                else:
+                    logger.info("Followers stopped early; the rest get read later today")
+                    self._failed = True
         except psycopg.Error as exc:
             logger.error("Follower job stopped: %s", db.redact(str(exc), url))
             self._failed = True

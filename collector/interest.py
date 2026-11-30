@@ -21,7 +21,9 @@ Typical usage example:
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 
 import psycopg
@@ -179,8 +181,13 @@ def collect_followers(
     today: date,
     keep_going: Callable[[], bool] = lambda: True,
     on_progress: ProgressFn = lambda _: None,
-) -> int:
-    """Reads and saves follower counts. One game failing never stops the rest.
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[int, bool]:
+    """Reads and saves follower counts.
+
+    One game failing never stops the rest, except when Steam Community says "too many
+    requests". Then it waits (see jobs.patiently()), and if Steam still refuses, it stops for
+    now: going on would only keep the limit going. Games not saved today get read next time.
 
     Args:
         http: The shared HttpClient.
@@ -190,25 +197,32 @@ def collect_followers(
         keep_going: Called before each game. Return False to stop for now; games already
             saved today are skipped next time.
         on_progress: Called with a short status line as it goes.
+        sleep: Waits the given number of seconds (swapped out in tests).
 
     Returns:
-        How many counts were saved.
+        (how many counts were saved, whether it got through the whole list). Games without a
+        community page have no count, so they don't stop the list from counting as done.
     """
     targets = list(app_ids)
     saved = 0
     for number, app_id in enumerate(targets, start=1):
         if not keep_going():
-            break
+            return saved, False
         on_progress(f"Reading followers: {number:,} of {len(targets):,} games")
         try:
-            followers = community.fetch_follower_count(http, app_id)
+            followers = jobs.patiently(
+                lambda app_id=app_id: community.fetch_follower_count(http, app_id), sleep=sleep
+            )
         except HttpError as exc:
+            if exc.status == jobs.TOO_MANY_REQUESTS:
+                logger.warning("Steam Community keeps refusing; stopping followers for now")
+                return saved, False
             logger.warning("Skipped followers for app %d: %s", app_id, exc)
             continue
         if followers is not None:
             save_followers(conn, app_id, followers, today)
             saved += 1
-    return saved
+    return saved, True
 
 
 def latest(conn: psycopg.Connection, app_id: int) -> dict[str, object]:
@@ -246,3 +260,133 @@ def latest(conn: psycopg.Connection, app_id: int) -> dict[str, object]:
         "wishlist_out_of": rank[1],
         "rank_on": rank[2].isoformat() if rank[2] else None,
     }
+
+
+# Rules of thumb for games that aren't out yet, from people who study Steam sales. They're rough
+# and vary a lot between games; they get replaced once enough recorded games have launched to
+# learn the real numbers.
+WISHLISTS_PER_FOLLOWER = (5, 10, 15)  # Low, likely, high.
+FIRST_WEEK_BUY_SHARE = 0.10  # About this share of wishlists buy in the launch week.
+SALES_PER_REVIEW = (60, 45, 30)  # Low uses the most sales per review.
+RANK_WINDOW = 25  # Games this many places above and below count as "ranked about the same".
+MIN_RANK_NEIGHBORS = 5
+
+
+@dataclass(frozen=True)
+class Estimate:
+    """A rough guess at a game's reviews in its launch week, from rules of thumb.
+
+    Attributes:
+        basis: "followers" (the game's own) or "wishlist rank" (the median followers of games
+            ranked about the same).
+        followers: The follower count the estimate starts from.
+        wishlists_low: The low end of the wishlist guess.
+        wishlists_high: The high end of the wishlist guess.
+        low: First-week reviews, low end.
+        mid: First-week reviews, most likely.
+        high: First-week reviews, high end.
+        rank_from: For "wishlist rank": the highest-ranked neighbor used.
+        rank_to: For "wishlist rank": the lowest-ranked neighbor used.
+        neighbors: For "wishlist rank": how many neighbors had a follower count.
+    """
+
+    basis: str
+    followers: int
+    wishlists_low: int
+    wishlists_high: int
+    low: int
+    mid: int
+    high: int
+    rank_from: int | None = None
+    rank_to: int | None = None
+    neighbors: int | None = None
+
+
+def estimate_from_followers(followers: int, basis: str = "followers", **extra: int) -> Estimate:
+    """Guesses launch-week reviews from a follower count, using the rules of thumb above.
+
+    Args:
+        followers: The follower count.
+        basis: What the count is: "followers" or "wishlist rank".
+        **extra: rank_from, rank_to and neighbors, for a "wishlist rank" estimate.
+
+    Returns:
+        The estimate.
+    """
+    reviews = [
+        round(followers * per * FIRST_WEEK_BUY_SHARE / sales)
+        for per, sales in zip(WISHLISTS_PER_FOLLOWER, SALES_PER_REVIEW, strict=True)
+    ]
+    return Estimate(
+        basis,
+        followers,
+        followers * WISHLISTS_PER_FOLLOWER[0],
+        followers * WISHLISTS_PER_FOLLOWER[-1],
+        *reviews,
+        **extra,
+    )
+
+
+def followers_near_rank(
+    conn: psycopg.Connection, app_id: int, rank: int
+) -> tuple[int, int, int, int] | None:
+    """Finds the median followers of the games ranked about the same on the wishlist list.
+
+    Args:
+        conn: Database connection.
+        app_id: The game itself, which is left out.
+        rank: Its newest wishlist rank.
+
+    Returns:
+        (median followers, highest rank used, lowest rank used, how many games), or None if
+        fewer than MIN_RANK_NEIGHBORS nearby games have a follower count yet.
+    """
+    row = conn.execute(
+        """
+        SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY f.followers), min(w.rank),
+               max(w.rank), count(*)
+          FROM wishlist_ranks w
+          JOIN LATERAL (SELECT followers FROM follower_snapshots s WHERE s.app_id = w.app_id
+                         ORDER BY s.snapshot_date DESC LIMIT 1) f ON true
+         WHERE w.snapshot_date = (SELECT max(snapshot_date) FROM wishlist_ranks)
+           AND w.rank BETWEEN %s AND %s
+           AND w.app_id <> %s
+        """,
+        (max(rank - RANK_WINDOW, 1), rank + RANK_WINDOW, app_id),
+    ).fetchone()
+    if row is None or row[3] < MIN_RANK_NEIGHBORS:
+        return None
+    return round(row[0]), row[1], row[2], row[3]
+
+
+def estimates(
+    conn: psycopg.Connection, app_id: int, attention: dict[str, object]
+) -> list[dict[str, object]]:
+    """Makes the launch-week review estimates for a game: from its followers and its rank.
+
+    Args:
+        conn: Database connection.
+        app_id: Steam app ID.
+        attention: What latest() returned for the game.
+
+    Returns:
+        Up to two estimates as plain data: "followers" first, then "wishlist rank".
+    """
+    found = []
+    followers = attention.get("followers")
+    if isinstance(followers, int) and followers > 0:
+        found.append(estimate_from_followers(followers))
+    rank = attention.get("wishlist_rank")
+    near = followers_near_rank(conn, app_id, rank) if isinstance(rank, int) else None
+    if near is not None:
+        median, rank_from, rank_to, neighbors = near
+        found.append(
+            estimate_from_followers(
+                median,
+                "wishlist rank",
+                rank_from=rank_from,
+                rank_to=rank_to,
+                neighbors=neighbors,
+            )
+        )
+    return [asdict(estimate) for estimate in found]

@@ -38,10 +38,14 @@ def world(monkeypatch):
     monkeypatch.setattr(
         interest, "collect_wishlist_ranks", lambda *args: state["ran"].append("wishlist")
     )
+    state["followers_finished"] = True
     monkeypatch.setattr(interest, "follower_targets", lambda conn, today: [1, 2])
-    monkeypatch.setattr(
-        interest, "collect_followers", lambda *args, **kwargs: state["ran"].append("followers")
-    )
+
+    def collect_followers(*args, **kwargs):
+        state["ran"].append("followers")
+        return 2, state["followers_finished"]
+
+    monkeypatch.setattr(interest, "collect_followers", collect_followers)
     monkeypatch.setattr(catalog, "crawl_all", lambda *args: state["ran"].append("crawl"))
     monkeypatch.setattr(catalog, "add_new_games", lambda *args: state["ran"].append("new games"))
     return state
@@ -103,3 +107,28 @@ def test_database_errors_are_logged_without_the_password(world, monkeypatch, cap
     DailyJobs().run(steam=None, http=None)
     assert "Daily jobs stopped" in caplog.text
     assert "hunter2" not in caplog.text
+
+
+def test_job_threads_never_keep_the_app_from_stopping(world, monkeypatch):
+    started = []
+    real_thread = daily_jobs.threading.Thread
+
+    def spy(*args, **kwargs):
+        thread = real_thread(*args, **kwargs)
+        started.append(thread)
+        return thread
+
+    monkeypatch.setattr(daily_jobs.threading, "Thread", spy)
+    daily = DailyJobs()
+    daily.start_if_needed(None, None)
+    started[0].join()
+    assert len(started) == 2  # The jobs thread and the follower thread.
+    assert all(thread.daemon for thread in started)
+
+
+def test_followers_left_over_get_another_try_later(world):
+    world["followers_finished"] = False  # Steam Community kept refusing partway through.
+    daily = DailyJobs()
+    daily.run(steam=None, http=None)
+    assert "followers" not in world["done"]
+    assert daily._done_on is None

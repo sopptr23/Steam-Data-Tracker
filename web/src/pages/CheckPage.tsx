@@ -6,6 +6,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { describeAttention, hypeNote } from "../components/Attention";
 import { ComparablesTable } from "../components/ComparablesTable";
+import { EstimateCard } from "../components/EstimateCard";
 import { ForecastCard } from "../components/ForecastCard";
 import { OutcomeChart } from "../components/OutcomeChart";
 import { PaceChart } from "../components/PaceChart";
@@ -118,6 +119,9 @@ function OverviewTab({ check, result }: { check: Check; result: CheckResult }) {
   const fullYear = pace && pace.age_months >= FULL_YEAR_MONTHS;
   return (
     <>
+      {!result.target.launch_date && check.estimates && check.estimates.length > 0 && (
+        <EstimateCard estimates={check.estimates} />
+      )}
       {result.forecast && result.forecast.length > 0 && <ForecastCard check={check} forecasts={result.forecast} />}
       {pace && <PaceCard pace={pace} result={result} />}
       {!pace && result.target.age_days != null && (

@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 # How many seconds to wait between two requests to the same site.
 DEFAULT_MIN_INTERVALS: dict[str, float] = {
     "store.steampowered.com": 1.5,  # The store allows about 200 requests every 5 minutes.
-    "steamcommunity.com": 1.5,
+    # Steam Community answers 429 (too many requests) for minutes at a time if pushed;
+    # 1.5 seconds was too fast for the daily follower reads.
+    "steamcommunity.com": 3.0,
     "api.steampowered.com": 0.5,
     "steamspy.com": 1.0,  # SteamSpy asks for 1 request per second at most.
     "steamcharts.com": 1.0,  # Not run by Steam, so we go easy on it too.

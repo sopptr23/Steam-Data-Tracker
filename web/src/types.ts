@@ -231,6 +231,21 @@ export interface Check {
   progress: string | null;
   // The newest followers and wishlist rank, which keep changing after the check ran.
   attention?: Attention | null;
+  // Launch-week review guesses from followers and wishlist rank (Steam games only).
+  estimates?: Estimate[];
+}
+
+export interface Estimate {
+  basis: "followers" | "wishlist rank";
+  followers: number;
+  wishlists_low: number;
+  wishlists_high: number;
+  low: number;
+  mid: number;
+  high: number;
+  rank_from: number | null;
+  rank_to: number | null;
+  neighbors: number | null;
 }
 
 export interface Attention {

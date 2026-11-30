@@ -420,6 +420,36 @@ describe("Followers and wishlist rank", () => {
     expect(await screen.findByText(/9,877 followers \(\+312 in a week\)/)).toBeTruthy();
     expect(screen.getByText(/top 5% of Steam's most-wishlisted list/)).toBeTruthy();
   });
+
+  it("estimates launch week reviews from followers and from rank", async () => {
+    const estimates = [
+      { basis: "followers", followers: 9878, wishlists_low: 49390, wishlists_high: 148170, low: 82, mid: 220, high: 494, rank_from: null, rank_to: null, neighbors: null },
+      { basis: "wishlist rank", followers: 8200, wishlists_low: 41000, wishlists_high: 123000, low: 68, mid: 182, high: 410, rank_from: 219, rank_to: 269, neighbors: 48 },
+    ];
+    fakeApi({
+      "GET /api/checks/7/actuals": { launch_date: null, actuals: [] },
+      "GET /api/checks/7": { ...ideaCheck, kind: "steam_game", app_id: 5, inputs: { app_id: 5 }, attention, estimates },
+    });
+    renderAt("/checks/7");
+    const card = await screen.findByRole("region", { name: "Launch week estimate" });
+    expect(card.textContent).toContain("Its followers9,87849,390 to 148,17022082 to 494");
+    expect(card.textContent).toContain("Games ranked #219 to #269 (median of 48)");
+    expect(card.textContent).toContain("5 to 15 wishlists per follower");
+  });
+
+  it("leaves the estimate off games that are already out", async () => {
+    const estimates = [
+      { basis: "followers", followers: 10, wishlists_low: 50, wishlists_high: 150, low: 0, mid: 0, high: 1, rank_from: null, rank_to: null, neighbors: null },
+    ];
+    const out = { ...ideaResult, target: { ...ideaResult.target, launch_date: "2026-01-01", age_months: 11, age_days: 333 } };
+    fakeApi({
+      "GET /api/checks/7/actuals": { launch_date: "2026-01-01", actuals: [] },
+      "GET /api/checks/7": { ...ideaCheck, kind: "steam_game", app_id: 5, inputs: { app_id: 5 }, result: out, estimates },
+    });
+    renderAt("/checks/7");
+    await screen.findByRole("region", { name: "Forecast" });
+    expect(screen.queryByRole("region", { name: "Launch week estimate" })).toBeNull();
+  });
 });
 
 describe("Daily collecting line", () => {
