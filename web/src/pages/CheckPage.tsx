@@ -99,6 +99,11 @@ export function matchNote(medianPct: number): string {
   return `${base} That's a loose match, so read these numbers as a rough guide only.`;
 }
 
+// True when the forecast starts from the game's followers and wishlist rank.
+export function usesFollowers(result: CheckResult): boolean {
+  return (result.forecast ?? []).some((f) => f.method === "followers");
+}
+
 function notes(result: CheckResult): string[] {
   const count = result.summary?.count ?? 0;
   const found = `Compared with ${count} games that launched 1 to 6 years ago and match at least ${Math.round(result.min_similarity_pct)}% by Steam tags, out of ${formatNumber(result.candidates_checked)} found by searching for ${joinNames(result.search_tags)}.`;
@@ -106,7 +111,9 @@ function notes(result: CheckResult): string[] {
   if (result.similarity_median != null) lines.push(matchNote(result.similarity_median));
   if (count > 0 && count < FEW_GAMES) lines.push(`Only ${count} close games turned up, so these numbers can swing a lot.`);
   lines.push("Reviews stand in for sales. Steam doesn't share sales numbers, but review counts follow them roughly.");
-  if (!result.pace) {
+  if (usesFollowers(result)) {
+    lines.push("The forecast starts from its followers and wishlist rank. The other numbers use only tags and price.");
+  } else if (!result.pace) {
     lines.push("Only tags and price are used. Wishlists, followers, trailers, timing and marketing aren't, and they matter a lot.");
   }
   lines.push("Games that were taken off Steam can't be found, so the numbers lean a little high.");
@@ -119,10 +126,14 @@ function OverviewTab({ check, result }: { check: Check; result: CheckResult }) {
   const fullYear = pace && pace.age_months >= FULL_YEAR_MONTHS;
   return (
     <>
-      {!result.target.launch_date && check.estimates && check.estimates.length > 0 && (
-        <EstimateCard estimates={check.estimates} />
+      {/* Checks saved before the forecast used followers show today's estimates on their own. */}
+      {result.launch_week === undefined &&
+        !result.target.launch_date &&
+        check.estimates &&
+        check.estimates.length > 0 && <EstimateCard estimates={check.estimates} />}
+      {result.forecast && result.forecast.length > 0 && (
+        <ForecastCard check={check} forecasts={result.forecast} launchWeek={result.launch_week} />
       )}
-      {result.forecast && result.forecast.length > 0 && <ForecastCard check={check} forecasts={result.forecast} />}
       {pace && <PaceCard pace={pace} result={result} />}
       {!pace && result.target.age_days != null && (
         <p className="notice">
@@ -248,7 +259,7 @@ function CheckDetails({ check }: { check: Check }) {
   const result = check.result;
   const attention = attentionOf(check);
   const attentionLine = attention ? describeAttention(attention) : "";
-  const hype = hypeNote(attention, Boolean(result?.target.launch_date));
+  const hype = hypeNote(attention, Boolean(result?.target.launch_date), result ? usesFollowers(result) : false);
   return (
     <>
       <div className="header-row">

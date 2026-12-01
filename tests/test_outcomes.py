@@ -192,3 +192,19 @@ def test_actual_reviews_only_for_points_that_have_passed():
     game = outcome(10, 10, 10, launch=date(2026, 1, 1))
     real = outcomes.actual_reviews(game, date(2026, 4, 15))  # About 3.4 months in.
     assert real == {1: 10, 3: 30, 6: None, 12: None}
+
+
+def test_launch_forecast_grows_the_launch_week_like_similar_games_grew():
+    # Similar games doubled, tripled and quadrupled from month 1 to month 3, then stayed flat.
+    games = [outcome(10, 10), outcome(10, 20), outcome(10, 30), outcome(2, 100)]  # Last: too few.
+    forecasts = outcomes.launch_forecast((100, 200, 300), games)
+    assert [f.month for f in forecasts] == [1, 3, 6, 12]
+    first, third = forecasts[0], forecasts[1]
+    # Month 1 is the launch week times 1.4; growth from month 1 to itself is 1.
+    assert (first.low, first.mid, first.high, first.method) == (140, 280, 420, "followers")
+    # Low pairs the low launch week with slow growth (2.5x); high pairs high with fast (3.5x).
+    assert (third.low, third.mid, third.high) == (350, 840, 1470)
+
+
+def test_launch_forecast_needs_enough_games_to_measure_growth():
+    assert outcomes.launch_forecast((100, 200, 300), [outcome(10, 10), outcome(1, 1)]) == ()

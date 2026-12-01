@@ -898,3 +898,7 @@ p {
 .forecast-note {
   padding-top: var(--space-200);
 }
+
+.forecast-sub {
+  padding-top: var(--space-600);
+}

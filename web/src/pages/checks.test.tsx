@@ -409,6 +409,8 @@ describe("Followers and wishlist rank", () => {
     expect(hypeNote(attention, true)).toBeNull(); // Already out: its own reviews tell the story.
     expect(hypeNote({ ...attention, wishlist_rank: 2000 }, false)).toBeNull();
     expect(hypeNote(null, false)).toBeNull();
+    expect(hypeNote(attention, false)).toContain("Run the check again");
+    expect(hypeNote(attention, false, true)).toContain("The forecast starts from its followers");
   });
 
   it("shows them on an upcoming game's check", async () => {
@@ -421,7 +423,7 @@ describe("Followers and wishlist rank", () => {
     expect(screen.getByText(/top 5% of Steam's most-wishlisted list/)).toBeTruthy();
   });
 
-  it("estimates launch week reviews from followers and from rank", async () => {
+  it("shows today's estimates on their own for a check saved before forecasts used them", async () => {
     const estimates = [
       { basis: "followers", followers: 9878, wishlists_low: 49390, wishlists_high: 148170, low: 82, mid: 220, high: 494, rank_from: null, rank_to: null, neighbors: null },
       { basis: "wishlist rank", followers: 8200, wishlists_low: 41000, wishlists_high: 123000, low: 68, mid: 182, high: 410, rank_from: 219, rank_to: 269, neighbors: 48 },
@@ -435,6 +437,37 @@ describe("Followers and wishlist rank", () => {
     expect(card.textContent).toContain("Its followers9,87849,390 to 148,17022082 to 494");
     expect(card.textContent).toContain("Games ranked #219 to #269 (median of 48)");
     expect(card.textContent).toContain("5 to 15 wishlists per follower");
+    expect(card.textContent).toContain("Run it again");
+  });
+
+  it("forecasts an upcoming game from its followers and rank in one card", async () => {
+    const followers = { basis: "followers" as const, followers: 9878, wishlists_low: 49390, wishlists_high: 148170, low: 82, mid: 220, high: 494, rank_from: null, rank_to: null, neighbors: null };
+    const rank = { ...followers, basis: "wishlist rank" as const, followers: 8200, low: 68, mid: 182, high: 410, rank_from: 219, rank_to: 269, neighbors: 48 };
+    const result: CheckResult = {
+      ...ideaResult,
+      forecast: [
+        { month: 1, low: 105, mid: 280, high: 630, method: "followers", due_date: null },
+        { month: 12, low: 160, mid: 610, high: 2100, method: "followers", due_date: null },
+      ],
+      launch_week: { low: 75, mid: 200, high: 450, first_month_per_week: 1.4, estimates: [followers] },
+    };
+    fakeApi({
+      "GET /api/checks/7/actuals": { launch_date: null, actuals: [] },
+      "GET /api/checks/7": { ...ideaCheck, kind: "steam_game", app_id: 5, inputs: { app_id: 5 }, result, attention, estimates: [followers, rank] },
+    });
+    renderAt("/checks/7");
+    const card = await screen.findByRole("region", { name: "Forecast" });
+    expect(card.textContent).toContain("The launch week comes from its followers and wishlist rank");
+    expect(card.textContent).toContain("Launch week20075 to 450Not scored");
+    expect(card.textContent).toContain("12 months after launch610160 to 2,100");
+    expect(card.textContent).toContain("How the launch week was worked out");
+    expect(card.textContent).toContain("Its followers9,87849,390 to 148,17022082 to 494");
+    expect(card.textContent).toContain("Month 1 is 1.4 times the launch week");
+    // A rank estimate showed up after the check ran, so it says to run it again.
+    expect(card.textContent).toContain("Newer follower data is in");
+    // One card, not two.
+    expect(screen.queryByRole("region", { name: "Launch week estimate" })).toBeNull();
+    expect(screen.getByText(/The forecast starts from its followers and wishlist rank. The other numbers/)).toBeTruthy();
   });
 
   it("leaves the estimate off games that are already out", async () => {

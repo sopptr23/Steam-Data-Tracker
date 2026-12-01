@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -488,6 +488,11 @@ def compare(
     on_progress("Getting reviews for the checked game")
     target_outcome = _target_outcome(steam, target)
     attention = _target_interest(conn, http, target, today)
+    launch = (
+        interest.launch_estimates(conn, target.app_id, attention)
+        if target.app_id is not None and target_outcome is None
+        else []
+    )
     logger.info("Checked %s against %d similar games", target.name, len(found))
     return build_result(
         target,
@@ -500,6 +505,7 @@ def compare(
         today=today,
         attention=attention,
         source=source,
+        launch=launch,
     )
 
 
@@ -613,21 +619,30 @@ def _comparable_dict(comparable: Comparable, outcome: Outcome) -> dict[str, obje
 
 
 def _forecast(
-    target_outcome: Outcome | None, found: list[Outcome], today: date
+    target_outcome: Outcome | None,
+    found: list[Outcome],
+    today: date,
+    launch_week: tuple[int, int, int] | None = None,
 ) -> list[dict[str, object]]:
     """Forecasts the target's running review totals at 1, 3, 6 and 12 months after launch.
+
+    A game that's out grows from its own reviews. One that isn't grows from its launch-week
+    guess (followers and wishlist rank) when there is one, else it gets what similar games had.
 
     Args:
         target_outcome: The target's reviews by month, if it's out.
         found: The similar games' first-year reviews.
         today: Today's date.
+        launch_week: Launch-week reviews (low, likely, high) for a game that isn't out yet.
 
     Returns:
         One dict per forecast, with "due_date": the day it can be checked (None until the game
         has a launch date).
     """
     if target_outcome is None:
-        return [{**asdict(f), "due_date": None} for f in outcomes.base_forecast(found)]
+        forecasts = outcomes.launch_forecast(launch_week, found) if launch_week else ()
+        forecasts = forecasts or outcomes.base_forecast(found)
+        return [{**asdict(f), "due_date": None} for f in forecasts]
     age = outcomes.months_between(target_outcome.launch_date, today)
     forecasts = outcomes.growth_forecast(target_outcome.year_one, age, found)
     return [
@@ -705,6 +720,7 @@ def build_result(
     today: date,
     attention: Mapping[str, object] | None = None,
     source: str = "store sample",
+    launch: Sequence[interest.Estimate] = (),
 ) -> dict[str, object]:
     """Puts a check's result together as plain data, ready to save as JSON.
 
@@ -719,19 +735,34 @@ def build_result(
         today: Today's date.
         attention: The target's followers and wishlist rank, from interest.latest().
         source: Where the similar games came from: "catalog" or "store sample".
+        launch: Launch-week estimates from followers and wishlist rank, for a game that isn't
+            out yet.
 
     Returns:
         A dict with "target", "summary" (first-year reviews of the similar games), "pace"
         (only for a game out at least MIN_PACE_DAYS), "forecast" (running review totals 1, 3,
-        6 and 12 months after launch), "comparables", and details about how the check ran.
+        6 and 12 months after launch), "launch_week" (the combined launch-week guess and the
+        estimates behind it, or None), "comparables", and details about how the check ran.
     """
     found = [outcome for _, outcome in comparables]
+    week = interest.combined_launch_week(launch)
     pace = None
     if target_outcome is not None and (today - target_outcome.launch_date).days >= MIN_PACE_DAYS:
         age = outcomes.months_between(target_outcome.launch_date, today)
         pace = outcomes.pace(target_outcome.year_one, age, found)
     return {
-        "forecast": _forecast(target_outcome, found, today),
+        "forecast": _forecast(target_outcome, found, today, week),
+        "launch_week": (
+            {
+                "low": week[0],
+                "mid": week[1],
+                "high": week[2],
+                "first_month_per_week": outcomes.FIRST_MONTH_PER_LAUNCH_WEEK,
+                "estimates": [asdict(e) for e in launch],
+            }
+            if week
+            else None
+        ),
         "target": {**_target_dict(target, target_outcome, tag_names, today), **(attention or {})},
         "candidates_source": source,
         "summary": _plain(outcomes.summarize([o.year_one for o in found])),

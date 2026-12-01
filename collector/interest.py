@@ -10,7 +10,7 @@ Steam doesn't publish wishlist counts. Two public numbers come close:
 Both are only "as of today", so they're recorded every day. Once recorded upcoming games launch,
 their followers before launch can be compared with how they did. Followers are read daily for
 the top wishlisted games and for every tracked or checked game, and weekly for other upcoming
-games, since each read takes about 1.5 seconds.
+games, since each read takes about 3 seconds.
 
 Typical usage example:
 
@@ -21,8 +21,9 @@ Typical usage example:
 from __future__ import annotations
 
 import logging
+import math
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 
@@ -360,8 +361,44 @@ def followers_near_rank(
 
 
 def estimates(
-    conn: psycopg.Connection, app_id: int, attention: dict[str, object]
+    conn: psycopg.Connection, app_id: int, attention: Mapping[str, object]
 ) -> list[dict[str, object]]:
+    """Makes the launch-week review estimates for a game, as plain data.
+
+    Args:
+        conn: Database connection.
+        app_id: Steam app ID.
+        attention: What latest() returned for the game.
+
+    Returns:
+        What launch_estimates() returns, as dicts.
+    """
+    return [asdict(estimate) for estimate in launch_estimates(conn, app_id, attention)]
+
+
+def combined_launch_week(found: Sequence[Estimate]) -> tuple[int, int, int] | None:
+    """Puts the launch-week estimates together into one guess.
+
+    With both a followers and a wishlist rank estimate, each end is their average on a log
+    scale (the geometric mean), so one estimate twice as big as the other pulls the result up
+    by the same share that one half as big pulls it down.
+
+    Args:
+        found: The estimates from launch_estimates().
+
+    Returns:
+        (low, likely, high) launch-week reviews, or None if there are no estimates.
+    """
+    if not found:
+        return None
+    ends = zip(*((e.low, e.mid, e.high) for e in found), strict=True)
+    low, mid, high = (round(math.prod(values) ** (1 / len(values))) for values in ends)
+    return low, mid, high
+
+
+def launch_estimates(
+    conn: psycopg.Connection, app_id: int, attention: Mapping[str, object]
+) -> list[Estimate]:
     """Makes the launch-week review estimates for a game: from its followers and its rank.
 
     Args:
@@ -370,7 +407,7 @@ def estimates(
         attention: What latest() returned for the game.
 
     Returns:
-        Up to two estimates as plain data: "followers" first, then "wishlist rank".
+        Up to two estimates: "followers" first, then "wishlist rank".
     """
     found = []
     followers = attention.get("followers")
@@ -389,4 +426,4 @@ def estimates(
                 neighbors=neighbors,
             )
         )
-    return [asdict(estimate) for estimate in found]
+    return found

@@ -1,6 +1,7 @@
 // A rough guess at an upcoming game's launch-week reviews from its followers and its place in
-// Steam's most-wishlisted list. It uses rules of thumb, not numbers learned from data, so the
-// card says which rules. The tag-based forecast stays separate.
+// Steam's most-wishlisted list. It uses rules of thumb, not numbers learned from data, so it
+// says which rules. New checks fold it into the forecast (ForecastCard shows the table); the
+// card on its own is only for checks saved before that.
 import { formatNumber } from "../format";
 import type { Estimate } from "../types";
 import { CardHead } from "./ui";
@@ -8,16 +9,16 @@ import { CardHead } from "./ui";
 export const RULES =
   "Rough rules of thumb, not learned from data yet: 5 to 15 wishlists per follower, about 10% of wishlists buy in the launch week, and 1 review per 30 to 60 sales.";
 
-// What an estimate starts from, like "Its 9,878 followers" or "Games ranked #219 to #269".
+// What an estimate starts from, like "Its followers" or "Games ranked #219 to #269".
 export function describeBasis(e: Estimate): string {
   if (e.basis === "followers") return "Its followers";
   return `Games ranked #${formatNumber(e.rank_from)} to #${formatNumber(e.rank_to)} (median of ${formatNumber(e.neighbors)})`;
 }
 
-export function EstimateCard({ estimates }: { estimates: Estimate[] }) {
+// The estimates as table rows: what each starts from, the wishlists it implies, and the reviews.
+export function EstimateRows({ estimates }: { estimates: Estimate[] }) {
   return (
-    <section className="card card-gap-100 table-card" aria-label="Launch week estimate">
-      <CardHead title="Launch week reviews, from followers and wishlist rank" subtitle={RULES} />
+    <>
       <div className="table-row table-head small muted" role="row">
         <span className="col-game">Based on</span>
         <span className="num" style={{ width: 88 }}>
@@ -50,9 +51,19 @@ export function EstimateCard({ estimates }: { estimates: Estimate[] }) {
           </span>
         </div>
       ))}
+    </>
+  );
+}
+
+// For a check saved before forecasts used followers: today's estimates, shown on their own.
+export function EstimateCard({ estimates }: { estimates: Estimate[] }) {
+  return (
+    <section className="card card-gap-100 table-card" aria-label="Launch week estimate">
+      <CardHead title="Launch week reviews, from followers and wishlist rank" subtitle={RULES} />
+      <EstimateRows estimates={estimates} />
       <p className="small muted forecast-note">
-        Uses the newest followers and rank each time this page opens. Once enough recorded upcoming games have
-        launched, these rules get replaced with numbers learned from them.
+        This check was saved before the forecast used followers and wishlist rank. Run it again to fold these into
+        the forecast.
       </p>
     </section>
   );

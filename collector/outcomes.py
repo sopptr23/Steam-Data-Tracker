@@ -339,7 +339,9 @@ class Forecast:
         mid: The most likely total (what the middle similar game points to).
         high: The high end: a quarter of the similar games point above this.
         method: "growth" (this game's reviews so far, grown the way similar games grew from
-            the same age) or "similar games" (what similar games had at that point).
+            the same age), "followers" (a launch-week guess from followers and wishlist rank,
+            grown the way similar games grew), or "similar games" (what similar games had at
+            that point).
     """
 
     month: int
@@ -433,6 +435,61 @@ def growth_forecast(
     """
     ahead = (_growth_one(reviews, age_months, m, outcomes) for m in HORIZONS if m > age_months)
     return tuple(forecast for forecast in ahead if forecast is not None)
+
+
+# Recent games got about 1.4 times their launch week's reviews by the end of month 1 (middle
+# half 1.24 to 1.49). Measured on 16 games from the catalog, launched in the past year, whose
+# review graph Steam splits into weeks.
+FIRST_MONTH_PER_LAUNCH_WEEK = 1.4
+
+
+def _growth_from_month_one(outcomes: Sequence[Outcome], month: int) -> list[float]:
+    """Gets how much each similar game grew from the end of month 1 to the end of ``month``.
+
+    Args:
+        outcomes: The similar games' first-year reviews.
+        month: The later month.
+
+    Returns:
+        One ratio per game that had at least MIN_GROWTH_BASE reviews after month 1.
+    """
+    return [
+        o.reviews_by_month[month - 1] / o.reviews_by_month[0]
+        for o in outcomes
+        if o.reviews_by_month[0] >= MIN_GROWTH_BASE
+    ]
+
+
+def launch_forecast(
+    launch_week: tuple[int, int, int], outcomes: Sequence[Outcome]
+) -> tuple[Forecast, ...]:
+    """Forecasts a game that isn't out yet from its launch-week guess and similar games' growth.
+
+    The launch week (from followers and wishlist rank) sets how big the game starts. Month 1 is
+    that times FIRST_MONTH_PER_LAUNCH_WEEK. After that, the game grows the way similar games
+    grew after their first month. The low end pairs the low launch guess with slow growth, and
+    the high end the high guess with fast growth.
+
+    Args:
+        launch_week: Launch-week reviews as (low, likely, high).
+        outcomes: The similar games' first-year reviews.
+
+    Returns:
+        One forecast per month in HORIZONS, or none if fewer than MIN_GROWTH_GAMES similar
+        games had enough reviews after month 1 to measure growth from.
+    """
+    month_one = [week * FIRST_MONTH_PER_LAUNCH_WEEK for week in launch_week]
+    forecasts = []
+    for month in HORIZONS:
+        ratios = _growth_from_month_one(outcomes, month)
+        if len(ratios) < MIN_GROWTH_GAMES:
+            return ()
+        growth = [percentile(ratios, pct) for pct in (25, 50, 75)]
+        low, mid, high = (
+            round(start * grow) for start, grow in zip(month_one, growth, strict=True)
+        )
+        forecasts.append(Forecast(month, low, mid, high, "followers"))
+    return tuple(forecasts)
 
 
 def actual_reviews(outcome: Outcome, today: date) -> dict[int, int | None]:

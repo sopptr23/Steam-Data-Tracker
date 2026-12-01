@@ -176,6 +176,9 @@ class FakeOutcomeStore:
             lambda conn, app_id: {"followers": 9877, "wishlist_rank": 244, "wishlist_out_of": 5377},
         )
         monkeypatch.setattr(
+            comparables.interest, "followers_near_rank", lambda conn, app_id, rank: None
+        )
+        monkeypatch.setattr(
             outcomes,
             "load_outcomes",
             lambda conn, ids: {a: self.saved[a] for a in ids if a in self.saved},
@@ -484,3 +487,31 @@ def test_compare_adds_a_steam_games_followers_and_rank(monkeypatch):
     assert (
         "followers" not in comparables.compare(None, steam, idea, TAG_NAMES, today=TODAY)["target"]
     )
+
+
+def test_compare_an_upcoming_game_forecasts_from_its_followers(monkeypatch):
+    FakeOutcomeStore(monkeypatch)
+    steam = _catalog()
+    steam.items[101] = item(101, launch=date(2027, 3, 1))
+    target = comparables.game_target(steam, 101, TODAY)
+    result = comparables.compare(None, steam, target, TAG_NAMES, today=TODAY)
+    # 9,877 followers make a launch week of 82 to 494 (likely 219). Month 1 is 1.4 times that.
+    week = result["launch_week"]
+    assert (week["low"], week["mid"], week["high"]) == (82, 219, 494)
+    assert [e["basis"] for e in week["estimates"]] == ["followers"]
+    first = result["forecast"][0]
+    assert (first["month"], first["low"], first["mid"], first["high"]) == (1, 115, 307, 692)
+    assert {f["method"] for f in result["forecast"]} == {"followers"}
+    # Similar games grew 1, 1.5 and 3 times from month 1 to month 3; the middle is 1.5.
+    assert result["forecast"][1]["mid"] == round(219 * 1.4 * 1.5)
+
+
+def test_compare_without_followers_falls_back_on_similar_games(monkeypatch):
+    FakeOutcomeStore(monkeypatch)
+    monkeypatch.setattr(comparables.interest, "latest", lambda conn, app_id: {})
+    steam = _catalog()
+    steam.items[101] = item(101, launch=date(2027, 3, 1))
+    target = comparables.game_target(steam, 101, TODAY)
+    result = comparables.compare(None, steam, target, TAG_NAMES, today=TODAY)
+    assert result["launch_week"] is None
+    assert {f["method"] for f in result["forecast"]} == {"similar games"}

@@ -172,9 +172,10 @@ export interface Forecast {
   low: number;
   mid: number;
   high: number;
-  // "growth": this game's reviews so far, grown like similar games grew. "similar games": what
-  // similar games had at that point.
-  method: "growth" | "similar games";
+  // "growth": this game's reviews so far, grown like similar games grew. "followers": a
+  // launch-week guess from followers and wishlist rank, grown like similar games grew.
+  // "similar games": what similar games had at that point.
+  method: "growth" | "followers" | "similar games";
   // The day the forecast can be checked, or null until the game has a launch date.
   due_date: string | null;
 }
@@ -205,6 +206,19 @@ export interface CheckResult {
   similarity_median: number | null;
   same_price_band: boolean;
   checked_on: string;
+  // The launch-week guess the forecast starts from, for a game not out yet. Missing on checks
+  // saved before it existed, null when there were no followers or rank to go on.
+  launch_week?: LaunchWeek | null;
+}
+
+export interface LaunchWeek {
+  low: number;
+  mid: number;
+  high: number;
+  // Month 1 is the launch week times this.
+  first_month_per_week: number;
+  // The estimates it was put together from.
+  estimates: Estimate[];
 }
 
 export interface CheckRequest {

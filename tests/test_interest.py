@@ -227,3 +227,12 @@ def test_collect_followers_carries_on_after_a_wait(monkeypatch):
     )
     assert interest.collect_followers(None, None, [1, 2], TODAY, sleep=lambda s: None) == (2, True)
     assert saved == {1: 9877, 2: 12}
+
+
+def test_combined_launch_week_averages_on_a_log_scale():
+    followers = interest.estimate_from_followers(1000)
+    rank = interest.Estimate("wishlist rank", 4000, 0, 0, 40, 100, 400)
+    assert interest.combined_launch_week([followers]) == (8, 22, 50)
+    # The geometric mean of (8, 40), (22, 100) and (50, 400).
+    assert interest.combined_launch_week([followers, rank]) == (18, 47, 141)
+    assert interest.combined_launch_week([]) is None
