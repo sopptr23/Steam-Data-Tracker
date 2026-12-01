@@ -217,6 +217,9 @@ export interface LaunchWeek {
   high: number;
   // Month 1 is the launch week times this.
   first_month_per_week: number;
+  // Whose growth after month 1 was used: the similar games, or every saved game when the
+  // similar games were too few. Missing on checks saved before this existed.
+  growth_from?: "similar games" | "all saved games";
   // The estimates it was put together from.
   estimates: Estimate[];
 }

@@ -449,7 +449,7 @@ describe("Followers and wishlist rank", () => {
         { month: 1, low: 105, mid: 280, high: 630, method: "followers", due_date: null },
         { month: 12, low: 160, mid: 610, high: 2100, method: "followers", due_date: null },
       ],
-      launch_week: { low: 75, mid: 200, high: 450, first_month_per_week: 1.4, estimates: [followers] },
+      launch_week: { low: 75, mid: 200, high: 450, first_month_per_week: 1.4, growth_from: "all saved games", estimates: [followers] },
     };
     fakeApi({
       "GET /api/checks/7/actuals": { launch_date: null, actuals: [] },
@@ -463,6 +463,7 @@ describe("Followers and wishlist rank", () => {
     expect(card.textContent).toContain("How the launch week was worked out");
     expect(card.textContent).toContain("Its followers9,87849,390 to 148,17022082 to 494");
     expect(card.textContent).toContain("Month 1 is 1.4 times the launch week");
+    expect(card.textContent).toContain("use every saved game's growth instead");
     // A rank estimate showed up after the check ran, so it says to run it again.
     expect(card.textContent).toContain("Newer follower data is in");
     // One card, not two.

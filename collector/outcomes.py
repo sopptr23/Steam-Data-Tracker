@@ -460,6 +460,36 @@ def _growth_from_month_one(outcomes: Sequence[Outcome], month: int) -> list[floa
     ]
 
 
+def can_grow(outcomes: Sequence[Outcome]) -> bool:
+    """Checks whether enough games had reviews after month 1 to measure growth from.
+
+    Args:
+        outcomes: First-year reviews of some games.
+
+    Returns:
+        True if launch_forecast() can use them.
+    """
+    return len(_growth_from_month_one(outcomes, HORIZONS[-1])) >= MIN_GROWTH_GAMES
+
+
+def load_all_outcomes(conn: psycopg.Connection, limit: int = 5000) -> list[Outcome]:
+    """Gets every saved game's first-year reviews, for when similar games are too few.
+
+    Args:
+        conn: Database connection.
+        limit: The most to load.
+
+    Returns:
+        The outcomes, newest saved first.
+    """
+    rows = conn.execute(
+        "SELECT launch_date, reviews_by_month FROM launch_outcomes "
+        "ORDER BY fetched_at DESC LIMIT %s",
+        (limit,),
+    ).fetchall()
+    return [Outcome(launch, tuple(totals)) for launch, totals in rows]
+
+
 def launch_forecast(
     launch_week: tuple[int, int, int], outcomes: Sequence[Outcome]
 ) -> tuple[Forecast, ...]:
@@ -490,6 +520,22 @@ def launch_forecast(
         )
         forecasts.append(Forecast(month, low, mid, high, "followers"))
     return tuple(forecasts)
+
+
+def at_least(forecasts: Sequence[Forecast], reviews: int) -> tuple[Forecast, ...]:
+    """Raises forecasts to a game's reviews so far, since a running total never goes down.
+
+    Args:
+        forecasts: The forecasts.
+        reviews: The game's reviews so far.
+
+    Returns:
+        The forecasts, with low, likely and high each at least ``reviews``.
+    """
+    return tuple(
+        Forecast(f.month, max(f.low, reviews), max(f.mid, reviews), max(f.high, reviews), f.method)
+        for f in forecasts
+    )
 
 
 def actual_reviews(outcome: Outcome, today: date) -> dict[int, int | None]:

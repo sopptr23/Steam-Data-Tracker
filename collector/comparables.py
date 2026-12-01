@@ -41,6 +41,12 @@ MAX_AGE_DAYS = catalog.MAX_AGE_DAYS  # Older games sold into a different market.
 MIN_AGE_DAYS = outcomes.FULL_YEAR_DAYS  # Younger games don't have a full first year yet.
 MAX_COMPARABLES = 50
 MIN_PACE_DAYS = 7  # Before this, every game is near 0 reviews, so comparing says nothing.
+# GetItems gives the planned launch day, but a game unlocks at a set hour (and launches slip),
+# so for a date this recent the store page is asked whether it's really out.
+RECHECK_LAUNCH_DAYS = 7
+# In its first month, a game's own reviews are too few to grow from, so its followers and
+# wishlist rank still set the forecast.
+FOLLOWERS_UNTIL_DAYS = 30
 MIN_SIMILARITY_PCT = 50.0  # Games matching less than this share too few tags to compare with.
 PRICE_LOOKUP_LIMIT = 150  # Prices are only looked up for this many of the closest games.
 MIN_CONCEPT_TAGS = 2
@@ -159,6 +165,8 @@ def game_target(steam: SteamClient, app_id: int, today: date) -> Target:
         raise ValueError("That isn't a full game (it looks like DLC, a soundtrack or a mod).")
     price = steam.get_prices([app_id]).get(app_id)
     launched = item.launch_date if item.launch_date and item.launch_date <= today else None
+    if launched and (today - launched).days <= RECHECK_LAUNCH_DAYS and _coming_soon(steam, app_id):
+        launched = None
     return Target(
         name=item.name,
         app_id=app_id,
@@ -166,6 +174,23 @@ def game_target(steam: SteamClient, app_id: int, today: date) -> Target:
         price_cents=price.initial_cents if price else None,
         launch_date=launched,
     )
+
+
+def _coming_soon(steam: SteamClient, app_id: int) -> bool:
+    """Checks whether the store page still says a game is coming soon.
+
+    Args:
+        steam: The Steam client.
+        app_id: Steam app ID.
+
+    Returns:
+        True if the store page says it isn't out yet. False if it's out or has no page.
+
+    Raises:
+        HttpError: If the request failed.
+    """
+    details = steam.get_app_details(app_id)
+    return details is not None and details.coming_soon
 
 
 def sample_offsets(
@@ -490,8 +515,15 @@ def compare(
     attention = _target_interest(conn, http, target, today)
     launch = (
         interest.launch_estimates(conn, target.app_id, attention)
-        if target.app_id is not None and target_outcome is None
+        if target.app_id is not None and _new_or_upcoming(target_outcome, today)
         else []
+    )
+    # With too few similar games to measure growth from, every saved game's growth is used.
+    found_outcomes = list(found.values())
+    growth_pool = (
+        outcomes.load_all_outcomes(conn)
+        if launch and not outcomes.can_grow(found_outcomes)
+        else None
     )
     logger.info("Checked %s against %d similar games", target.name, len(found))
     return build_result(
@@ -506,6 +538,7 @@ def compare(
         attention=attention,
         source=source,
         launch=launch,
+        growth_pool=growth_pool,
     )
 
 
@@ -572,6 +605,21 @@ def _target_interest(
     return interest.latest(conn, target.app_id)
 
 
+def _new_or_upcoming(target_outcome: Outcome | None, today: date) -> bool:
+    """Checks whether a game is not out yet or in its first FOLLOWERS_UNTIL_DAYS.
+
+    Args:
+        target_outcome: The game's reviews by month, if it's out.
+        today: Today's date.
+
+    Returns:
+        True if its followers and wishlist rank should set the forecast.
+    """
+    return (
+        target_outcome is None or (today - target_outcome.launch_date).days < FOLLOWERS_UNTIL_DAYS
+    )
+
+
 def _target_dict(
     target: Target, target_outcome: Outcome | None, tag_names: Mapping[int, str], today: date
 ) -> dict[str, object]:
@@ -623,28 +671,37 @@ def _forecast(
     found: list[Outcome],
     today: date,
     launch_week: tuple[int, int, int] | None = None,
+    growth_pool: list[Outcome] | None = None,
 ) -> list[dict[str, object]]:
     """Forecasts the target's running review totals at 1, 3, 6 and 12 months after launch.
 
-    A game that's out grows from its own reviews. One that isn't grows from its launch-week
-    guess (followers and wishlist rank) when there is one, else it gets what similar games had.
+    A game not out yet, or in its first FOLLOWERS_UNTIL_DAYS, grows from its launch-week guess
+    (followers and wishlist rank) when there is one. Past that, a game grows from its own
+    reviews. With neither, it gets what similar games had.
 
     Args:
         target_outcome: The target's reviews by month, if it's out.
         found: The similar games' first-year reviews.
         today: Today's date.
         launch_week: Launch-week reviews (low, likely, high) for a game that isn't out yet.
+        growth_pool: Games to measure growth after launch from, instead of ``found``.
 
     Returns:
         One dict per forecast, with "due_date": the day it can be checked (None until the game
         has a launch date).
     """
+    pool = found if growth_pool is None else growth_pool
     if target_outcome is None:
-        forecasts = outcomes.launch_forecast(launch_week, found) if launch_week else ()
+        forecasts = outcomes.launch_forecast(launch_week, pool) if launch_week else ()
         forecasts = forecasts or outcomes.base_forecast(found)
         return [{**asdict(f), "due_date": None} for f in forecasts]
     age = outcomes.months_between(target_outcome.launch_date, today)
-    forecasts = outcomes.growth_forecast(target_outcome.year_one, age, found)
+    forecasts = ()
+    if launch_week and _new_or_upcoming(target_outcome, today):
+        forecasts = outcomes.at_least(
+            outcomes.launch_forecast(launch_week, pool), target_outcome.year_one
+        )
+    forecasts = forecasts or outcomes.growth_forecast(target_outcome.year_one, age, found)
     return [
         {**asdict(f), "due_date": due_date(target_outcome.launch_date, f.month).isoformat()}
         for f in forecasts
@@ -721,6 +778,7 @@ def build_result(
     attention: Mapping[str, object] | None = None,
     source: str = "store sample",
     launch: Sequence[interest.Estimate] = (),
+    growth_pool: list[Outcome] | None = None,
 ) -> dict[str, object]:
     """Puts a check's result together as plain data, ready to save as JSON.
 
@@ -737,6 +795,8 @@ def build_result(
         source: Where the similar games came from: "catalog" or "store sample".
         launch: Launch-week estimates from followers and wishlist rank, for a game that isn't
             out yet.
+        growth_pool: Every saved game, used for growth after launch when the similar games are
+            too few. None to use the similar games.
 
     Returns:
         A dict with "target", "summary" (first-year reviews of the similar games), "pace"
@@ -751,13 +811,14 @@ def build_result(
         age = outcomes.months_between(target_outcome.launch_date, today)
         pace = outcomes.pace(target_outcome.year_one, age, found)
     return {
-        "forecast": _forecast(target_outcome, found, today, week),
+        "forecast": _forecast(target_outcome, found, today, week, growth_pool),
         "launch_week": (
             {
                 "low": week[0],
                 "mid": week[1],
                 "high": week[2],
                 "first_month_per_week": outcomes.FIRST_MONTH_PER_LAUNCH_WEEK,
+                "growth_from": "similar games" if growth_pool is None else "all saved games",
                 "estimates": [asdict(e) for e in launch],
             }
             if week

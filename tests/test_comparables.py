@@ -1,6 +1,7 @@
 """Tests for comparing a game or idea with similar past games."""
 
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -89,6 +90,7 @@ class FakeSteam:
         self.graphs = graphs or {}
         self.searches = []
         self.graph_requests = []
+        self.coming_soon = set()
 
     def get_store_items(self, app_ids):
         """Returns the known items.
@@ -114,6 +116,17 @@ class FakeSteam:
         key = (tuple(tag_ids), start)
         self.searches.append(key)
         return TagSearchPage(list(self.results.get(key, [])), self.total)
+
+    def get_app_details(self, app_id):
+        """Says whether a game is still coming soon, from the ``coming_soon`` set.
+
+        Args:
+            app_id: Steam app ID.
+
+        Returns:
+            A stand-in with just ``coming_soon``.
+        """
+        return SimpleNamespace(coming_soon=app_id in self.coming_soon)
 
     def get_prices(self, app_ids):
         """Returns the known prices.
@@ -515,3 +528,38 @@ def test_compare_without_followers_falls_back_on_similar_games(monkeypatch):
     result = comparables.compare(None, steam, target, TAG_NAMES, today=TODAY)
     assert result["launch_week"] is None
     assert {f["method"] for f in result["forecast"]} == {"similar games"}
+
+
+def test_a_game_on_its_launch_day_still_coming_soon_is_not_out():
+    steam = FakeSteam({5: item(5, launch=date(2026, 12, 1))})
+    steam.coming_soon.add(5)
+    assert comparables.game_target(steam, 5, date(2026, 12, 1)).launch_date is None
+    steam.coming_soon.clear()  # Unlocked later that day.
+    assert comparables.game_target(steam, 5, date(2026, 12, 1)).launch_date == date(2026, 12, 1)
+
+
+def test_a_game_in_its_first_month_still_forecasts_from_followers(monkeypatch):
+    FakeOutcomeStore(monkeypatch)
+    steam = _catalog()
+    target = comparables.game_target(steam, 100, date(2026, 8, 20))
+    result = comparables.compare(None, steam, target, TAG_NAMES, today=date(2026, 8, 20))
+    assert result["launch_week"]["mid"] == 219
+    forecast = result["forecast"]
+    assert {f["method"] for f in forecast} == {"followers"}
+    # Never below the 121 reviews it already has, and due dates count from launch.
+    assert all(f["low"] >= 121 for f in forecast)
+    assert forecast[0]["due_date"] == "2026-09-15"
+
+
+def test_too_few_similar_games_borrow_growth_from_every_saved_game(monkeypatch):
+    FakeOutcomeStore(monkeypatch)
+    monkeypatch.setattr(outcomes, "MIN_GROWTH_GAMES", 4)  # The 3 similar games aren't enough.
+    doubled = Outcome(TWO_YEARS_AGO, (10, 15, 20, *[20] * 9))
+    monkeypatch.setattr(outcomes, "load_all_outcomes", lambda conn: [doubled] * 4)
+    steam = _catalog()
+    steam.items[101] = item(101, launch=date(2027, 3, 1))
+    target = comparables.game_target(steam, 101, TODAY)
+    result = comparables.compare(None, steam, target, TAG_NAMES, today=TODAY)
+    assert result["launch_week"]["growth_from"] == "all saved games"
+    month_three = result["forecast"][1]
+    assert (month_three["mid"], month_three["method"]) == (round(219 * 1.4 * 2), "followers")

@@ -102,13 +102,17 @@ function LaunchWeekRow({ week, showActual }: { week: LaunchWeek; showActual: boo
 
 function LaunchWeekBasis({ week }: { week: LaunchWeek }) {
   const both = week.estimates.length > 1 ? " The two are combined by averaging on a log scale." : "";
+  const borrowed =
+    week.growth_from === "all saved games"
+      ? " Too few similar games had reviews to measure growth from, so the months after use every saved game's growth instead."
+      : "";
   return (
     <>
       <h3 className="small-strong forecast-sub">How the launch week was worked out</h3>
       <p className="small muted">
         {RULES}
         {both} Month 1 is {week.first_month_per_week} times the launch week, which is what recent games on Steam
-        got.
+        got.{borrowed}
       </p>
       <EstimateRows estimates={week.estimates} />
     </>
